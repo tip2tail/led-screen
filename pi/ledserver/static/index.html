@@ -106,6 +106,10 @@
         <label>Remind the evening before from <input type="time" data-k="modules.bins.remind_from"></label>
         <table class="bins"><thead><tr><th>Bin</th><th>Colour</th><th>A collection date</th><th>Every (days)</th><th></th></tr></thead><tbody id="bins"></tbody></table>
         <button type="button" id="add-bin" class="quiet">Add bin</button>
+        <h3>Coming up</h3>
+        <ul id="bins-upcoming" class="list"></ul>
+        <p><button type="button" id="bins-preview">Show the reminder on the display (30 s)</button> <span class="saved" id="bins-preview-result" aria-live="polite"></span></p>
+        <p class="muted">Shows the next collection's "BIN DAY TOMORROW" screen on the board and in the viewer above, even at night. Save any changes first.</p>
         <h2>Updates</h2>
         <label class="check"><input type="checkbox" data-k="ota.auto"> Let the board install uploaded firmware by itself</label>
         <button type="submit">Save</button> <span class="saved" aria-live="polite"></span>

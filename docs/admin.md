@@ -70,3 +70,14 @@ are deleted automatically. Code: `pi/ledserver/eventlog.py`.
   saw someone, and whether it wakes night mode.
 
 Needs firmware 0.3.0 or later: older firmware just shows the Board section.
+## Bin reminders: check them
+
+Modules > Bin day reminders lists the next six weeks of collections ("Coming up"),
+with each bin's colour and when its reminder starts (the evening before, from the
+"remind from" time; and on the morning itself until 10:00). **Show the reminder
+on the display** puts the next collection's BIN DAY TOMORROW screen on the board
+(and the viewer) for 30 s, even at night; press it again to stop. Save changes
+to the bins first: the preview uses the saved settings.
+
+Under the hood this is a general preview (`POST /api/preview {key, seconds}`),
+ready for other screens.

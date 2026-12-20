@@ -65,6 +65,9 @@ class Scheduler:
         now = local_now()
         cands = self.candidates(now)
         alerts = sorted((c for c in cands if c["priority"] > 0), key=lambda c: -c["priority"])
+        preview = self.store.preview
+        if preview and preview["until"] > time.time():
+            alerts.insert(0, {"key": "preview-" + preview["key"], "screen": preview["screen"]})
         if alerts:
             pick = alerts[0]
         else:
@@ -77,6 +80,8 @@ class Scheduler:
         night = night_state(s, now, self.store.last_presence)
         feed = dict(pick["screen"])
         device = {"brightness": night["brightness"]}
+        if pick["key"].startswith("preview-"):  # a preview should be visible even at night
+            device["brightness"] = max(night["brightness"], s["display"]["brightness"] // 2)
         fw = self.store.firmware_meta()
         if s["ota"]["auto"] and fw.get("version"):
             device["fw_version"] = fw["version"]

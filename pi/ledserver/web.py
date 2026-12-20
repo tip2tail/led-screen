@@ -20,6 +20,7 @@ Security (see docs/remote-access.md):
 """
 from __future__ import annotations
 
+import datetime as dt
 import hmac
 import ipaddress
 import json
@@ -375,6 +376,8 @@ def make_handler(app: App):
                 return self.add_message()
             if path == "/api/firmware":
                 return self.upload_firmware()
+            if path == "/api/preview":
+                return self.preview()
             if path == "/api/test-pattern":
                 try:
                     secs = max(5, min(120, int(self.json_body().get("seconds", 15))))
@@ -506,6 +509,29 @@ def make_handler(app: App):
             event("activity", f"Message sent: {text}" + (" (alert)" if m["alert"] else ""), who=self.who())
             self.send(200, m)
 
+        def preview(self):
+            # Show a screen on the board for a while, e.g. the bin reminder, to check it.
+            try:
+                b = self.json_body()
+                key = str(b.get("key", ""))
+                secs = max(5, min(120, int(b.get("seconds", 30))))
+            except (ValueError, TypeError):
+                return self.send(400, {"error": "bad request"})
+            if key == "stop":
+                app.store.preview = {}
+                return self.send(200, {"ok": True})
+            if key == "bins":
+                bins = app.registry.get("bins")
+                up = bins.upcoming(dt.date.today()) if bins else []
+                if not up:
+                    return self.send(400, {"error": "No collections set up yet"})
+                screen = bins.screen(up[0]["bins"], "tomorrow")
+            else:
+                return self.send(400, {"error": "unknown screen"})
+            app.store.preview = {"key": key, "screen": screen, "until": time.time() + secs}
+            event("activity", f"Preview of {key} on the display for {secs} s", who=self.who())
+            self.send(200, {"ok": True, "seconds": secs, "screen": screen})
+
         def upload_firmware(self):
             q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
             version = q.get("version", [""])[0].strip()
@@ -532,6 +558,8 @@ def make_handler(app: App):
                 "messages": app.store.active_messages(),
                 "device": app.store.device,
                 "modules": app.store.module_status,
+                "bins_upcoming": app.registry["bins"].upcoming(dt.date.today()) if "bins" in app.registry else [],
+                "preview": app.store.preview if app.store.preview.get("until", 0) > time.time() else None,
                 "firmware": app.store.firmware_meta(),
                 "now": time.time(),
             }

@@ -56,3 +56,8 @@ tr.lvl-error td:nth-child(2), tr.lvl-error td:nth-child(3) { color: #ff6b6b; }
 
 .list li .chip { flex: none; }
 
+
+.swatch { display: inline-block; width: .9em; height: .9em; border-radius: 50%; margin-right: .2em; border: 1px solid #555; vertical-align: middle; flex: none; }
+
+.list li .swatch { flex: 0 0 .9em; width: .9em; padding: 0; }
+

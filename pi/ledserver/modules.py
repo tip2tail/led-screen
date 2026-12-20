@@ -395,14 +395,31 @@ class Bins(Module):
                 due.append((c, "today"))
         if not due:
             return []
-        when = due[0][1]
-        names = " + ".join(ascii_text(c["name"]) for c, _ in due)
-        return [{"priority": 0, "key": "bins", "screen": {
+        return [{"priority": 0, "key": "bins", "screen": self.screen([c for c, _ in due], due[0][1])}]
+
+    def upcoming(self, today: dt.date, weeks: int = 6) -> list[dict]:
+        # every collection in the next few weeks, grouped by day, for the admin
+        days: dict[dt.date, list] = {}
+        for c in self.cfg().get("collections", []):
+            try:
+                first = dt.date.fromisoformat(c["first"])
+                every = max(1, int(c["every_days"]))
+            except (KeyError, ValueError, TypeError):
+                continue
+            d = first + dt.timedelta(days=max(0, math.ceil((today - first).days / every)) * every)
+            while d <= today + dt.timedelta(weeks=weeks):
+                days.setdefault(d, []).append({"name": c.get("name", "?"), "color": c.get("color", "#ffffff")})
+                d += dt.timedelta(days=every)
+        return [{"date": d.isoformat(), "bins": b} for d, b in sorted(days.items())]
+
+    def screen(self, bins: list[dict], when: str) -> dict:
+        names = " + ".join(ascii_text(c["name"]) for c in bins)
+        return {
             "mode": "idle", "layout": "standard", "label": f"BIN DAY {when.upper()}", "accent": "#2e7d32",
-            "headline": names, "headline_color": due[0][0].get("color", "#ffffff"),
+            "headline": names, "headline_color": bins[0].get("color", "#ffffff"),
             "lines": ["Put the bins out" if when == "tomorrow" else "Collection today", ""],
             "line_colors": ["#9a9a9a", "#9a9a9a"],
-        }}]
+        }
 
 
 # ---- idle board (split screen: F1 left, weather or trains right) -----------------

@@ -133,6 +133,20 @@ function render() {
     if (near != null) { dot.style.left = Math.min(100, near / 6) + '%'; dot.className = d.target === '2' ? 'still' : 'moving'; }
   }
 
+  // ---- bins coming up ------------------------------------------------------
+  const bu = $('#bins-upcoming'); bu.innerHTML = '';
+  if (!s.bins_upcoming?.length) bu.innerHTML = '<li class="muted">No collections set up</li>';
+  const remind = s.settings.modules.bins.remind_from;
+  for (const day of (s.bins_upcoming || []).slice(0, 8)) {
+    const li = document.createElement('li'), sp = document.createElement('span');
+    const d = new Date(day.date + 'T12:00:00'), eve = new Date(d - 86400000);
+    sp.textContent = d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) + ': '
+      + day.bins.map(b => b.name).join(' + ') + ' (reminder from ' + eve.toLocaleDateString('en-GB', { weekday: 'short' }) + ' ' + remind + ')';
+    for (const b of day.bins) { const dot = document.createElement('span'); dot.className = 'swatch'; dot.style.background = b.color; li.append(dot); }
+    li.append(sp); bu.append(li);
+  }
+  $('#bins-preview').textContent = s.preview?.key === 'bins' ? 'Showing now: stop' : 'Show the reminder on the display (30 s)';
+
   const ms = $('#module-status'); ms.innerHTML = '';
   for (const [name, st] of Object.entries(s.modules)) {
     const li = document.createElement('li'), sp = document.createElement('span');
@@ -207,6 +221,12 @@ async function loadLogs() {
     tr.insertCell().textContent = e.who || '';
   }
 }
+$('#bins-preview').onclick = async () => {
+  const stop = state.preview?.key === 'bins';
+  try { await api('POST', '/api/preview', { key: stop ? 'stop' : 'bins', seconds: 30 }); $('#bins-preview-result').textContent = stop ? 'Stopped' : 'On the display for 30 s'; refresh(); }
+  catch (err) { $('#bins-preview-result').textContent = 'Error: ' + err.message; }
+  setTimeout(() => $('#bins-preview-result').textContent = '', 5000);
+};
 $('#test-pattern').onclick = async () => {
   try { const r = await api('POST', '/api/test-pattern', { seconds: 15 }); $('#test-result').textContent = 'Sent: test pattern for ' + r.seconds + ' s'; }
   catch (err) { $('#test-result').textContent = 'Error: ' + err.message; }
