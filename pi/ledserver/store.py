@@ -40,7 +40,7 @@ DEFAULT_SETTINGS: dict = {
         "weather": {"enabled": True},
         "f1": {"enabled": True, "alert_minutes": 10},
         "planes": {"enabled": True, "radius_km": 3.0, "max_alt_ft": 15000, "show_seconds": 25},
-        "trains": {"enabled": False, "token": "", "station": "FLD"},
+        "trains": {"enabled": False, "token": "", "station": "FLD", "daily_cap": 800},
         "bins": {"enabled": False, "remind_from": "17:00", "collections": []},
         "flights": {"enabled": False, "track": True, "adb_budget": 300, "list": []},
         "holidays": {"enabled": False, "show": 2, "list": []},

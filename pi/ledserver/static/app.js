@@ -216,6 +216,18 @@ function render() {
   }
 
   renderKeys(s.keys || {});
+  const tr = s.trains || {}, tl = $('#trains-list'); tl.innerHTML = '';
+  const hm = x => (x || '').slice(11, 16);
+  for (const v of tr.services || []) {
+    const li = document.createElement('li'), sp = document.createElement('span');
+    const late = v.real && v.real !== v.sched ? ' (exp ' + hm(v.real) + ')' : '';
+    sp.textContent = hm(v.sched) + ' ' + (v.passing || !v.passenger ? (v.passenger ? 'passing ' : 'freight ') + v.headcode + ' ' + v.origin + ' to ' + v.dest + ', ' + v.operator
+      : v.dest + (v.platform ? ', platform ' + v.platform : '')) + late + (v.units?.length ? ', ' + v.units.join('+') : '');
+    li.append(chip(v.cancelled ? 'Cancelled' : late ? 'Late' : 'On time', v.cancelled ? 'bad' : late ? '' : 'ok'), sp); tl.append(li);
+  }
+  if (!tl.children.length) tl.innerHTML = '<li class="muted">Nothing in the next 2 hours (or not loaded yet)</li>';
+  $('#trains-info').textContent = tr.cap ? 'RTT calls today: ' + tr.calls_today + ' of ' + tr.cap + '. Checks every 2 minutes, 06:00 to midnight. '
+    + (tr.detailed ? 'Detailed mode is on: passing and freight trains show.' : 'Passing and freight trains need RTT\'s detailed mode on your key (not on it yet); unit numbers need an allocation entitlement.') : '';
   const sl = $('#share-list'), shares = s.shares || [], ssig = JSON.stringify(shares);
   if (sl.dataset.sig !== ssig) {
     sl.dataset.sig = ssig; sl.innerHTML = '';

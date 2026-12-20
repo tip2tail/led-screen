@@ -618,6 +618,10 @@ def make_handler(app: App):
                     return self.send(400, {"error": "No collections set up yet"})
                 day = dt.date.fromisoformat(up[0]["date"])
                 screen = bins.screen(up[0]["bins"], bins.when_label(day, dt.date.today()))
+            elif key == "trains" and "trains" in app.registry:
+                screen = app.registry["trains"].screen(local_now())
+                if not screen:
+                    return self.send(400, {"error": "No departures loaded yet (switch Trains on and give it a minute)"})
             elif key in ("flights", "holidays") and key in app.registry:
                 m = app.registry[key]
                 now = local_now()
@@ -663,6 +667,7 @@ def make_handler(app: App):
                 "modules": app.store.module_status,
                 "bins_upcoming": app.registry["bins"].upcoming(dt.date.today()) if "bins" in app.registry else [],
                 "keys": keys.status(app.store),
+                "trains": app.registry["trains"].summary() if "trains" in app.registry else {},
                 "flights_usage": app.registry["flights"].usage() if "flights" in app.registry else {},
                 "shares": [{"path": "/t/" + k, "flight": v["flight"], "expires": v["expires"]} for k, v in app.store.shares().items()],
                 "flights": [{"flight": f.get("flight"), "date": f.get("date"), "info": f["info"]}

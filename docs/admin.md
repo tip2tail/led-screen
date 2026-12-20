@@ -157,3 +157,22 @@ AeroDataBox (flight details) and Realtime Trains (needed for trains).
 ## Bin day wording
 
 From the reminder time the day before: "BIN DAY TOMORROW / Put the bins out tonight". On the day until noon: "BIN DAY TODAY / Collection today: bins out now". One or two bins show big, name beside the icon; three or four show as a 2 x 2 grid. Black bins are drawn grey (black is "off" on LEDs). The preview uses the next collection's real day.
+
+## Trains (Realtime Trains)
+
+Source: RTT's next-generation API (`data.rtt.io`). The key saved under API keys
+is a long-life *refresh* token; the Pi swaps it for a ~20-minute access token
+only when needed. Personal limits (RTT blog, October 2026): 10 a minute, 100 an
+hour, 1000 a day. The Pi checks every 2 minutes from 06:00 to midnight (about
+600 calls a day with token refreshes) and stops at the daily cap in the card
+(default 800). The card lists the next two hours and today's call count.
+
+The screen: next departure (time, destination, on time / expected / cancelled,
+platform), plus the next one the other way. Passing trains and freight only
+appear with RTT's **detailed mode** (`allowDetailed`) on the key; the Pi
+already asks for it, so they appear as soon as RTT grants it: each interrupts
+for its last 3 minutes ("FREIGHT PASSING", headcode, operator, origin >
+destination). Unit and loco numbers need an allocation entitlement
+(`allowAllocationsPassenger` for passenger trains; freight allocations are
+enterprise-only per RTT's spec). Press **Test** on the key to see what it has.
+Spec: https://realtimetrains.github.io/api-specification/

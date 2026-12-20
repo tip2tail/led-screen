@@ -4,6 +4,7 @@ are never sent back to the browser in full, and are never logged.
 """
 from __future__ import annotations
 
+import json
 import urllib.error
 import urllib.request
 
@@ -44,7 +45,14 @@ def test(name: str, value: str) -> tuple[bool, str]:
                 headers={"X-RapidAPI-Key": value, "X-RapidAPI-Host": "aerodatabox.p.rapidapi.com",
                          "User-Agent": UA})
         elif name == "rtt":
-            return True, "saved; it gets checked once the trains screen is written"
+            # the key is a refresh token: swap it for an access token, then ask what it may see
+            hdr = {"Authorization": f"Bearer {value}", "User-Agent": UA}
+            with urllib.request.urlopen(urllib.request.Request("https://data.rtt.io/api/get_access_token", headers=hdr), timeout=15) as r:
+                tok = json.loads(r.read())["token"]
+            with urllib.request.urlopen(urllib.request.Request("https://data.rtt.io/api/info", headers={**hdr, "Authorization": f"Bearer {tok}"}), timeout=15) as r:
+                ent = json.loads(r.read()).get("credentials", {}).get("entitlements", [])
+            extra = ("detailed mode on (passing and freight)" if "allowDetailed" in ent else "no detailed mode, so no passing or freight trains")
+            return True, f"accepted; {extra}" + ("; unit numbers on" if any("Allocation" in e for e in ent) else "; no unit numbers")
         else:
             return False, "unknown key"
         with urllib.request.urlopen(req, timeout=15) as r:
