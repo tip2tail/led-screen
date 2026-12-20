@@ -42,6 +42,8 @@ def message_screen(m: dict) -> dict:
 
 
 class Scheduler:
+    skip = 0  # case-button presses move the idle rotation on
+
     def __init__(self, store, registry):
         self.store = store
         self.registry = registry
@@ -66,14 +68,15 @@ class Scheduler:
         cands = self.candidates(now)
         alerts = sorted((c for c in cands if c["priority"] > 0), key=lambda c: -c["priority"])
         preview = self.store.preview
-        if preview and preview["until"] > time.time():
+        if preview and preview["until"] > time.time() and self.skip == preview.get("skip_at", self.skip):
+            preview.setdefault("skip_at", self.skip)
             alerts.insert(0, {"key": "preview-" + preview["key"], "screen": preview["screen"]})
         if alerts:
             pick = alerts[0]
         else:
             idle = sorted((c for c in cands if c["priority"] == 0), key=lambda c: c["key"])
             if idle:
-                slot = int(time.time() // s["display"]["rotate_seconds"])
+                slot = int(time.time() // s["display"]["rotate_seconds"]) + self.skip
                 pick = idle[slot % len(idle)]
             else:
                 pick = {"key": "blank", "screen": {"label": "LED DISPLAY", "headline": "No screens on"}}

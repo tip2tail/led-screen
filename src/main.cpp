@@ -38,6 +38,11 @@
 #ifndef PRESENCE_UART_TX
 #define PRESENCE_UART_TX -1
 #endif
+// Optional case button (momentary, between this pin and GND; internal pull-up).
+// Short press: next screen (and wakes night mode). Hold 3 s: restart. -1 = not fitted.
+#ifndef BUTTON_PIN
+#define BUTTON_PIN -1
+#endif
 // Optional INA226 power monitor (I2C) in the 5 V feed to the panels: voltage and
 // current. Current is the real proof the panels are lit. -1 = not fitted.
 #ifndef INA226_SDA
@@ -64,7 +69,8 @@ static HUB75_I2S_CFG::i2s_pins kPins = {4, 5, 6, 7, 15, 16, 18, 8, 9, 10, 11, 13
 
 static MatrixPanel_I2S_DMA* panel = nullptr;
 static volatile bool presenceSeen = false;  // latched until the next poll
-static bool panelOk = false;      // begin() succeeded: DMA buffers allocated, output running
+static bool panelOk = false;
+static uint16_t buttonPresses = 0;  // short presses since boot, sent to the Pi      // begin() succeeded: DMA buffers allocated, output running
 static uint32_t frames = 0;       // frames drawn and flipped since boot
 static uint8_t brightnessNow = BRIGHTNESS_MAX;
 
@@ -304,6 +310,9 @@ static void pollFeed() {
   http.addHeader("X-Device-Brightness", String(brightnessNow));
   http.addHeader("X-Device-Psram", String(ESP.getFreePsram()));
   if (testUntil) http.addHeader("X-Device-Test", "on");
+#if BUTTON_PIN >= 0
+  http.addHeader("X-Device-Button", String(buttonPresses));
+#endif
 #if INA226_SDA >= 0
   String power = inaReading();
   http.addHeader("X-Device-Power", power.length() ? power : String("no answer"));
@@ -375,6 +384,43 @@ static void updateClock() {
   }
 }
 
+// ---- case button -----------------------------------------------------------------
+#if BUTTON_PIN >= 0
+static uint32_t lastPoll = 0;  // shared with loop(): a press polls the Pi straight away
+static void pollButton(uint32_t now) {
+  static bool down = false;
+  static uint32_t downAt = 0, lastChange = 0;
+  static bool held = false;
+  bool pressed = digitalRead(BUTTON_PIN) == LOW;
+  if (pressed != down && now - lastChange > 30) {  // 30 ms debounce
+    lastChange = now;
+    down = pressed;
+    if (down) {
+      downAt = now;
+      held = false;
+    } else if (!held && now - downAt < 3000) {
+      buttonPresses++;
+      presenceSeen = true;  // a press also wakes night mode
+      lastPoll = 0;         // ask the Pi for the next screen now
+    }
+  }
+  if (down && !held && now - downAt >= 3000) {
+    held = true;
+    Serial.println("button: held 3 s, restarting");
+    led::resetScreen(screen);
+    led::applyField(screen, "label", "RESTARTING");
+    led::applyField(screen, "headline", "Restarting...");
+    if (panelOk) {
+      setBrightness(BRIGHTNESS_MAX / 2);
+      renderer.render(canvas, screen, now);
+      panel->flipDMABuffer();
+    }
+    delay(800);
+    ESP.restart();
+  }
+}
+#endif
+
 // ---- setup / loop -------------------------------------------------------------
 void setup() {
   Serial.begin(115200);
@@ -388,6 +434,9 @@ void setup() {
 
 #if PRESENCE_PIN >= 0
   pinMode(PRESENCE_PIN, INPUT_PULLDOWN);
+#endif
+#if BUTTON_PIN >= 0
+  pinMode(BUTTON_PIN, INPUT_PULLUP);
 #endif
 
   HUB75_I2S_CFG cfg(PANEL_RES_X, PANEL_RES_Y, PANEL_CHAIN, kPins);
@@ -419,8 +468,14 @@ void setup() {
 }
 
 void loop() {
-  static uint32_t lastPoll = 0, lastFrame = 0;
+#if BUTTON_PIN < 0
+  static uint32_t lastPoll = 0;
+#endif
+  static uint32_t lastFrame = 0;
   uint32_t now = millis();
+#if BUTTON_PIN >= 0
+  pollButton(now);
+#endif
 
 #if PRESENCE_PIN >= 0
   if (digitalRead(PRESENCE_PIN)) presenceSeen = true;  // latched until the next poll

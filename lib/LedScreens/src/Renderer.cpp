@@ -216,18 +216,34 @@ void Renderer::render(Canvas& c, const ScreenData& d, uint32_t nowMs) {
       break;
     }
     case Layout::Bins: {
-      // Up to four wheelie bins, each in its own colour with its name below,
-      // spread across the width; lines[0] runs along the bottom.
-      int n = d.binCount ? d.binCount : 1;
-      int16_t slot = kWidth / n;
-      for (int i = 0; i < d.binCount; i++) {
+      // The wheelie bin in each bin's colour with its name beside it. One or two
+      // bins: one row, big. Three or four: a 2 x 2 grid. All names share one text
+      // size (the biggest that fits the longest), so the screen looks even.
+      int n = d.binCount;
+      bool grid = n >= 3;
+      int16_t cellW = grid ? kWidth / 2 : (n ? kWidth / n : kWidth);
+      uint8_t is = grid ? 1 : 2;
+      uint8_t ns = grid ? 2 : 3;
+      for (; ns > 1; ns--) {
+        bool fits = true;
+        for (int i = 0; i < n; i++)
+          if (12 * is + 4 + textWidth(d.bins[i].name, ns) > cellW - 6) fits = false;
+        if (fits) break;
+      }
+      for (int i = 0; i < n; i++) {
         const BinSlot& b = d.bins[i];
-        int16_t cx = int16_t(slot * i + slot / 2);
-        drawBitmap(c, int16_t(cx - 12), 11, kWheelieBin, 14, b.color, 2);
-        int16_t nw = textWidth(b.name, 1);
-        int16_t nx = int16_t(cx - nw / 2);
-        if (nx < slot * i + 1) nx = int16_t(slot * i + 1);
-        drawText(c, nx, 41, b.name, 1, b.color, int16_t(slot * i + 1), int16_t(slot * (i + 1) - 2));
+        int16_t cx = int16_t(grid ? (i % 2) * cellW : i * cellW);
+        int16_t cy = grid ? int16_t(12 + (i / 2) * 19) : 12;
+        int16_t cellH = grid ? 19 : 38;
+        int16_t iconH = int16_t(14 * is);
+        int16_t w = int16_t(12 * is + 4 + textWidth(b.name, ns));
+        int16_t x0 = grid ? int16_t(cx + 6) : int16_t(cx + (cellW - w) / 2);
+        if (x0 < cx + 2) x0 = int16_t(cx + 2);
+        int16_t iy = int16_t(cy + (cellH - iconH) / 2);
+        drawBitmap(c, x0, iy, kWheelieBin, 14, b.color, is);
+        int16_t tx = int16_t(x0 + 12 * is + 4);
+        int16_t ty = int16_t(iy + (iconH - 7 * ns) / 2);
+        drawText(c, tx, ty, b.name, ns, b.color, tx, int16_t(cx + cellW - 2));
       }
       fillRect(c, 2, 51, kWidth - 4, 1, kDivider);
       int16_t lw = textWidth(d.lines[0], 1);

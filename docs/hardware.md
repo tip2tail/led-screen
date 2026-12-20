@@ -141,3 +141,21 @@ Module: the red board with screw terminals sold as "20 A" INA226.
 The Health tab shows volts, amps and watts, and the board log records "supply
 low" (under 4.6 V) and "panels drawing almost nothing while they should be lit"
 (under 0.1 A with the panels on).
+## Case button (optional)
+
+Better than reaching for the board's tiny RST button through the case: one
+**momentary push button** (any 12 mm or 16 mm panel-mount, normally open) on
+the case, wired between **GPIO 21** and **GND**. No resistor: the firmware uses
+the ESP32's internal pull-up. Turn it on by uncommenting `-DBUTTON_PIN=21` in
+`platformio.ini` (firmware 0.3.3+); it's off until fitted.
+
+- **Short press**: next screen (also wakes the display in night mode, and
+  cancels an admin preview).
+- **Hold 3 seconds**: shows "Restarting..." and restarts the board.
+- Planned: **hold 10 seconds** for the Wi-Fi setup hotspot, once that backlog
+  item is built.
+
+Keep the board's own **EN (reset)** and **BOOT** buttons reachable through
+small pin-holes in the case: EN for a hard reset if the firmware ever hangs,
+BOOT (held while pressing EN) for a USB re-flash if an update goes badly. The
+admin's restart covers the rest remotely.

@@ -391,7 +391,7 @@ class Bins(Module):
         for c in self.next_dates(today):
             if c["date"] == today + dt.timedelta(days=1) and (now.hour, now.minute) >= (h, m):
                 due.append((c, "tomorrow"))
-            elif c["date"] == today and now.hour < 10:
+            elif c["date"] == today and now.hour < 12:  # collections are in the morning
                 due.append((c, "today"))
         if not due:
             return []
@@ -412,6 +412,23 @@ class Bins(Module):
                 d += dt.timedelta(days=every)
         return [{"date": d.isoformat(), "bins": b} for d, b in sorted(days.items())]
 
+    @staticmethod
+    def when_label(day: dt.date, today: dt.date) -> str:
+        if day == today:
+            return "today"
+        if day == today + dt.timedelta(days=1):
+            return "tomorrow"
+        return f"{day:%a} {day.day} {day:%b}"
+
+    @staticmethod
+    def led_color(c: str) -> str:
+        # black is "off" on LEDs: lift very dark colours so the bin still shows
+        try:
+            r, g, b = (int(c.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4))
+        except ValueError:
+            return "#ffffff"
+        return "#505050" if max(r, g, b) < 0x40 else c
+
     def screen(self, bins: list[dict], when: str) -> dict:
         # Layout "bins": a wheelie bin per bin, each in its own colour, name below.
         # headline/lines are a fallback for older renderers that draw "standard".
@@ -419,10 +436,11 @@ class Bins(Module):
         names = " + ".join(ascii_text(c["name"]) for c in bins)
         return {
             "mode": "bin", "layout": "bins", "label": f"BIN DAY {when.upper()}",
-            "accent": bins[0].get("color", "#2e7d32") if len(bins) == 1 else "#303030",
-            "bins": [{"name": ascii_text(c["name"])[:15], "color": c.get("color", "#ffffff")} for c in bins],
-            "headline": names, "headline_color": bins[0].get("color", "#ffffff"),
-            "lines": ["Put the bins out tonight" if when == "tomorrow" else "Collection today", ""],
+            "accent": self.led_color(bins[0].get("color", "#2e7d32")) if len(bins) == 1 else "#303030",
+            "bins": [{"name": ascii_text(c["name"])[:15], "color": self.led_color(c.get("color", "#ffffff"))} for c in bins],
+            "headline": names, "headline_color": self.led_color(bins[0].get("color", "#ffffff")),
+            "lines": ["Put the bins out tonight" if when == "tomorrow" else
+                      "Collection today: bins out now" if when == "today" else "Next collection", ""],
             "line_colors": ["#c0c0c0", "#9a9a9a"],
         }
 

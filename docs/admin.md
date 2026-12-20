@@ -120,3 +120,7 @@ Keys are stored in `/var/lib/led-display/auth.json` (mode 600, never in GitHub),
 shown only as the last four characters, and never written to the logs (only
 "saved", "removed" and test results). Code: `pi/ledserver/keys.py`. Current keys:
 AeroDataBox (flight details) and Realtime Trains (needed for trains).
+
+## Bin day wording
+
+From the reminder time the day before: "BIN DAY TOMORROW / Put the bins out tonight". On the day until noon: "BIN DAY TODAY / Collection today: bins out now". One or two bins show big, name beside the icon; three or four show as a 2 x 2 grid. Black bins are drawn grey (black is "off" on LEDs). The preview uses the next collection's real day.

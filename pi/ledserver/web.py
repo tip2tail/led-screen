@@ -458,6 +458,13 @@ def make_handler(app: App):
             if not self.device_ok():
                 return self.send(403, {"error": "device token required"})
             h = self.headers
+            button = h.get("X-Device-Button")
+            if button is not None:
+                last = app.store.device.get("button")
+                if last is not None and button != last:  # a short press: next screen, and wake
+                    app.scheduler.skip += 1
+                    app.store.last_presence = time.time()
+                    event("activity", "Case button pressed: next screen", who="board")
             presence = h.get("X-Device-Presence") == "1"
             if presence:
                 app.store.last_presence = time.time()
@@ -467,6 +474,7 @@ def make_handler(app: App):
                 "uptime": h.get("X-Device-Uptime", ""), "heap": h.get("X-Device-Heap", ""),
                 "presence_sensor": h.get("X-Device-Presence", "") != "",
                 "presence": presence, "last_presence": app.store.last_presence,
+                "button": button,
                 "ota": h.get("X-Device-Ota", ""),
                 "panel": h.get("X-Device-Panel", ""), "panel_size": h.get("X-Device-Panel-Size", ""),
                 "frames": h.get("X-Device-Frames", ""), "brightness": h.get("X-Device-Brightness", ""),
@@ -551,7 +559,8 @@ def make_handler(app: App):
                 up = bins.upcoming(dt.date.today()) if bins else []
                 if not up:
                     return self.send(400, {"error": "No collections set up yet"})
-                screen = bins.screen(up[0]["bins"], "tomorrow")
+                day = dt.date.fromisoformat(up[0]["date"])
+                screen = bins.screen(up[0]["bins"], bins.when_label(day, dt.date.today()))
             elif key in ("flights", "holidays") and key in app.registry:
                 m = app.registry[key]
                 now = local_now()
