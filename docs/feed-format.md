@@ -69,3 +69,18 @@ The admin page's live viewer uses `device.brightness` to dim its picture the sam
 1. Add it to `ScreenData` and `applyField()` in `lib/LedScreens`.
 2. Draw it in `Renderer.cpp`.
 3. Add it here and to a sample, rebuild the emulator ([emulator.md](emulator.md)) and reflash.
+
+## Layout `bins` (bin day)
+
+`"mode": "bin"` puts a small wheelie bin icon in the status bar. `"layout": "bins"`
+draws up to four large wheelie bins side by side, each in its own colour with its
+name underneath, and `lines.0` centred along the bottom:
+
+```json
+{"mode": "bin", "layout": "bins", "label": "BIN DAY TOMORROW", "accent": "#303030",
+ "bins": [{"name": "Rubbish", "color": "#c0c0c0"}, {"name": "Food", "color": "#804040"}],
+ "lines": ["Put the bins out tonight", ""]}
+```
+
+The Pi also sends `headline` (the names joined with " + ") so renderers older than
+firmware 0.3.1 / the current `screens.wasm` still show something sensible.

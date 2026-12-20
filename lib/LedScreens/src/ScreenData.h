@@ -10,8 +10,8 @@
 
 namespace led {
 
-enum class Layout : uint8_t { Standard, Split, Grid };
-enum class Mode : uint8_t { Idle, F1, Plane, Train };
+enum class Layout : uint8_t { Standard, Split, Grid, Bins };
+enum class Mode : uint8_t { Idle, F1, Plane, Train, Bin };
 
 struct Half {  // one side of the split idle board
   char title[24];
@@ -24,6 +24,11 @@ struct GridCell {  // one driver in the race running order
   char text[12];   // big font, e.g. "1 VER"
   char extra[12];  // small font, e.g. "+1.234"
   Rgb color;       // team colour
+};
+
+struct BinSlot {   // one wheelie bin on the bin day screen
+  char name[16];   // small font under the bin, ~10 chars fit
+  Rgb color;
 };
 
 struct ScreenData {
@@ -42,6 +47,9 @@ struct ScreenData {
   Half left, right;
   GridCell grid[6];
   uint8_t gridCount;
+
+  BinSlot bins[4];  // layout "bins": up to four bins side by side
+  uint8_t binCount;
 
   uint32_t generation;  // bumped on every change so scrolling restarts
 };

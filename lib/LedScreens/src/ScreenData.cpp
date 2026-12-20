@@ -34,6 +34,11 @@ void resetScreen(ScreenData& d) {
     g.color = kWhite;
   }
   d.gridCount = 0;
+  for (auto& b : d.bins) {
+    b.name[0] = 0;
+    b.color = kWhite;
+  }
+  d.binCount = 0;
   d.generation = gen + 1;
 }
 
@@ -79,12 +84,13 @@ static bool applyHalf(Half& h, const char* k, const char* v) {
 bool applyField(ScreenData& d, const char* k, const char* v) {
   d.generation++;
   if (txt::eq(k, "layout")) {
-    d.layout = txt::eq(v, "split") ? Layout::Split : txt::eq(v, "grid") ? Layout::Grid : Layout::Standard;
+    d.layout = txt::eq(v, "split") ? Layout::Split : txt::eq(v, "grid") ? Layout::Grid
+             : txt::eq(v, "bins") ? Layout::Bins : Layout::Standard;
     return true;
   }
   if (txt::eq(k, "mode")) {
     d.mode = txt::eq(v, "f1") ? Mode::F1 : txt::eq(v, "plane") ? Mode::Plane
-           : txt::eq(v, "train") ? Mode::Train : Mode::Idle;
+           : txt::eq(v, "train") ? Mode::Train : txt::eq(v, "bin") ? Mode::Bin : Mode::Idle;
     return true;
   }
   if (txt::eq(k, "label")) return set(d.label, v), true;
@@ -114,6 +120,19 @@ bool applyField(ScreenData& d, const char* k, const char* v) {
     if (txt::eq(p, "text")) return set(g.text, v), true;
     if (txt::eq(p, "extra")) return set(g.extra, v), true;
     if (txt::eq(p, "color")) return parseColor(v, g.color);
+    return false;
+  }
+  if (txt::startsWith(k, "bins.")) {
+    // bins.N.name / bins.N.color
+    const char* p = k + 5;
+    int i = txt::toInt(p);
+    while (*p >= '0' && *p <= '9') p++;
+    if (i < 0 || i >= 4 || *p != '.') return false;
+    p++;
+    BinSlot& b = d.bins[i];
+    if (i + 1 > d.binCount) d.binCount = uint8_t(i + 1);
+    if (txt::eq(p, "name")) return set(b.name, v), true;
+    if (txt::eq(p, "color")) return parseColor(v, b.color);
     return false;
   }
   return false;

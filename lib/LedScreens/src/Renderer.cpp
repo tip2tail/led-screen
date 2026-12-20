@@ -50,6 +50,13 @@ static const char* const kIconFlag[7] = {"#.#.#.#", "##.#.#.", "#.#.#.#", "##.#.
                                          "#......", "#......", "#......"};
 static const char* const kIconClock[7] = {"..###..", ".#.#.#.", "#..#..#", "#..##.#",
                                           "#.....#", ".#...#.", "..###.."};
+static const char* const kIconBin[7] = {"..###..", "#######", ".......", ".#####.",
+                                        ".#.#.#.", ".#####.", ".#...#."};
+// Wheelie bin, front view, 12 x 14 dots; drawn at double size on bin day.
+static const char* const kWheelieBin[14] = {
+    "..########..", "############", "............", ".##########.", ".##.####.##.",
+    ".##.####.##.", ".##.####.##.", ".##.####.##.", "..#.####.#..", "..########..",
+    "..########..", "..########..", ".##......##.", ".##......##."};
 static const char* const kArrowN[7] = {"...#...", "..###..", ".#.#.#.", "#..#..#",
                                        "...#...", "...#...", "...#..."};
 static const char* const kArrowNE[7] = {"..#####", ".....##", "....#.#", "...#..#",
@@ -68,6 +75,18 @@ static void drawIcon(Canvas& c, int16_t x, int16_t y, const char* const* rows, R
       }
       c.setPixel(x + px, y + py, col.r, col.g, col.b);
     }
+}
+
+static void drawBitmap(Canvas& c, int16_t x, int16_t y, const char* const* rows, int16_t h, Rgb col,
+                       uint8_t scale) {
+  for (int16_t r = 0; r < h; r++)
+    for (int16_t q = 0; rows[r][q]; q++)
+      if (rows[r][q] == '#')
+        for (int16_t sy = 0; sy < scale; sy++)
+          for (int16_t sx = 0; sx < scale; sx++) {
+            int16_t px = x + q * scale + sx, py = y + r * scale + sy;
+            if (px >= 0 && px < kWidth && py >= 0 && py < kHeight) c.setPixel(px, py, col.r, col.g, col.b);
+          }
 }
 
 static void drawHeadingArrow(Canvas& c, int16_t x, int16_t y, int16_t deg, Rgb col) {
@@ -107,6 +126,7 @@ static void drawStatusBar(Canvas& c, const ScreenData& d) {
     case Mode::Plane: icon = kIconPlane; break;
     case Mode::Train: icon = kIconTrain; break;
     case Mode::Idle: icon = kIconClock; break;
+    case Mode::Bin: icon = kIconBin; break;
   }
   if (icon) {
     drawIcon(c, x, 1, icon, kWhite);
@@ -166,6 +186,26 @@ void Renderer::render(Canvas& c, const ScreenData& d, uint32_t nowMs) {
         drawText(c, x0 + 6, y, g.text, 2, g.color, x0 + 6, x1 - ew - 3);
         drawText(c, x1 - ew + 1, y + 7, g.extra, 1, {170, 170, 170}, x0, x1);
       }
+      break;
+    }
+    case Layout::Bins: {
+      // Up to four wheelie bins, each in its own colour with its name below,
+      // spread across the width; lines[0] runs along the bottom.
+      int n = d.binCount ? d.binCount : 1;
+      int16_t slot = kWidth / n;
+      for (int i = 0; i < d.binCount; i++) {
+        const BinSlot& b = d.bins[i];
+        int16_t cx = int16_t(slot * i + slot / 2);
+        drawBitmap(c, int16_t(cx - 12), 11, kWheelieBin, 14, b.color, 2);
+        int16_t nw = textWidth(b.name, 1);
+        int16_t nx = int16_t(cx - nw / 2);
+        if (nx < slot * i + 1) nx = int16_t(slot * i + 1);
+        drawText(c, nx, 41, b.name, 1, b.color, int16_t(slot * i + 1), int16_t(slot * (i + 1) - 2));
+      }
+      fillRect(c, 2, 51, kWidth - 4, 1, kDivider);
+      int16_t lw = textWidth(d.lines[0], 1);
+      drawScrolling(c, int16_t(lw < kWidth - 4 ? (kWidth - lw) / 2 : 2), kWidth - 3, 55, d.lines[0], 1,
+                    d.lineColor[0], t, sp, hold);
       break;
     }
   }

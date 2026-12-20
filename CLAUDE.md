@@ -63,11 +63,11 @@ See [docs/firmware.md](docs/firmware.md) before changing `setup()` or `platformi
 ## Working style
 
 - Repo: https://github.com/tip2tail/led-screen (branch `main`), commits as tip2tail.
-- Small, reviewable commits. Don't push without asking. Ask before installing anything.
+- Small, reviewable commits. Mark's standing OK (20 Dec 2026): push to GitHub whenever it makes sense. Ask before installing anything.
 - If something fails twice, stop and report what was tried.
 - Say clearly when something is unverified (for example, anything that needs
   the panels before they've arrived).
-- No Claude or Claude Code attribution on commit messages or PR descriptions.
+- **Never** any Claude or Claude Code attribution on commits or PRs: no Co-Authored-By trailer, no "Generated with" line.
 - Document as you go in `docs/*.md`, and keep the index below and in README.md up to date.
 
 - Be gentle with free data APIs: cache, space requests, and back off on 429.

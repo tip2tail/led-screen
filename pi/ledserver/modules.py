@@ -413,12 +413,17 @@ class Bins(Module):
         return [{"date": d.isoformat(), "bins": b} for d, b in sorted(days.items())]
 
     def screen(self, bins: list[dict], when: str) -> dict:
+        # Layout "bins": a wheelie bin per bin, each in its own colour, name below.
+        # headline/lines are a fallback for older renderers that draw "standard".
+        bins = bins[:4]
         names = " + ".join(ascii_text(c["name"]) for c in bins)
         return {
-            "mode": "idle", "layout": "standard", "label": f"BIN DAY {when.upper()}", "accent": "#2e7d32",
+            "mode": "bin", "layout": "bins", "label": f"BIN DAY {when.upper()}",
+            "accent": bins[0].get("color", "#2e7d32") if len(bins) == 1 else "#303030",
+            "bins": [{"name": ascii_text(c["name"])[:15], "color": c.get("color", "#ffffff")} for c in bins],
             "headline": names, "headline_color": bins[0].get("color", "#ffffff"),
-            "lines": ["Put the bins out" if when == "tomorrow" else "Collection today", ""],
-            "line_colors": ["#9a9a9a", "#9a9a9a"],
+            "lines": ["Put the bins out tonight" if when == "tomorrow" else "Collection today", ""],
+            "line_colors": ["#c0c0c0", "#9a9a9a"],
         }
 
 
