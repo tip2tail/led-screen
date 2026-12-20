@@ -46,6 +46,55 @@ function binRow(b = { name: '', color: '#2e7d32', first: '', every_days: 14 }) {
   };
   $('#bins').append(tr);
 }
+// ---- flights and holidays tables ---------------------------------------------------
+const HOLIDAY_TYPES = ['beach', 'cruise', 'city', 'staycation', 'ski', 'camping', 'other'];
+function rowFrom(tbody, cells, values) {
+  const tr = document.createElement('tr');
+  for (const [cls, html] of cells) { const td = tr.insertCell(); td.innerHTML = html; td.firstChild.className = cls; }
+  const del = tr.insertCell(); del.innerHTML = '<button type="button" class="quiet">Remove</button>';
+  for (const [cls] of cells) tr.querySelector('.' + cls).value = values[cls] ?? '';
+  del.firstChild.onclick = () => { editing = true; tr.remove(); flash($('#modules-form'), 'Removed: press Save to keep it'); };
+  tbody.append(tr);
+}
+function flightRow(f = {}) {
+  rowFrom($('#flights'), [['f-flight', '<input maxlength="10" placeholder="BA 1441">'], ['f-date', '<input type="date">'],
+    ['f-time', '<input type="time">'], ['f-note', '<input maxlength="30">']],
+    { 'f-flight': f.flight, 'f-date': f.date, 'f-time': f.time, 'f-note': f.note });
+}
+function holidayRow(h = { type: 'beach' }) {
+  rowFrom($('#holidays'), [['h-name', '<input maxlength="20">'], ['h-type', '<select>' + HOLIDAY_TYPES.map(t => '<option>' + t + '</option>').join('') + '</select>'],
+    ['h-start', '<input type="date">'], ['h-end', '<input type="date">']],
+    { 'h-name': h.name, 'h-type': h.type, 'h-start': h.start, 'h-end': h.end });
+}
+const rowsOf = (id, map) => [...$(id).rows].map(tr => Object.fromEntries(Object.entries(map).map(([k, cls]) => [k, tr.querySelector('.' + cls).value.trim()])));
+const readFlights = () => rowsOf('#flights', { flight: 'f-flight', date: 'f-date', time: 'f-time', note: 'f-note' }).filter(f => f.flight && f.date);
+const readHolidays = () => rowsOf('#holidays', { name: 'h-name', type: 'h-type', start: 'h-start', end: 'h-end' }).filter(h => h.start);
+
+// ---- API keys ------------------------------------------------------------------------
+function renderKeys(keys) {
+  const box = $('#keys');
+  if (box.dataset.sig === JSON.stringify(keys)) return;
+  box.dataset.sig = JSON.stringify(keys); box.innerHTML = '';
+  for (const [name, k] of Object.entries(keys)) {
+    const div = document.createElement('div'); div.className = 'keycard';
+    const h = document.createElement('h3'); h.textContent = k.label + (k.set ? ' (saved ' + k.hint + ')' : ' (not set)');
+    const p = document.createElement('p'); p.className = 'muted';
+    p.textContent = 'Without a key: ' + k.free_default + '. With a key: ' + k.adds + '. ' + k.how + ' ';
+    const a = document.createElement('a'); a.href = k.signup; a.textContent = 'Sign up'; a.target = '_blank'; a.rel = 'noopener noreferrer'; p.append(a);
+    const row = document.createElement('div'); row.className = 'row';
+    const inp = document.createElement('input'); inp.type = 'password'; inp.autocomplete = 'off'; inp.placeholder = k.set ? 'Paste a new key to replace it' : 'Paste the key';
+    const save = document.createElement('button'); save.type = 'button'; save.textContent = 'Save key';
+    const test = document.createElement('button'); test.type = 'button'; test.className = 'quiet'; test.textContent = 'Test'; test.disabled = !k.set;
+    const del = document.createElement('button'); del.type = 'button'; del.className = 'quiet'; del.textContent = 'Remove'; del.disabled = !k.set;
+    const out = document.createElement('span'); out.className = 'saved'; out.setAttribute('aria-live', 'polite');
+    const put = async v => { try { await api('PUT', '/api/keys', { name, value: v }); inp.value = ''; out.textContent = v ? 'Saved' : 'Removed'; refresh(); } catch (e) { out.textContent = 'Error: ' + e.message; } };
+    save.onclick = () => inp.value.trim() && put(inp.value.trim());
+    del.onclick = () => confirm('Remove the ' + k.label + ' key?') && put('');
+    test.onclick = async () => { out.textContent = 'Testing...'; try { const r = await api('POST', '/api/keys/test', { name }); out.textContent = (r.ok ? 'OK: ' : 'Problem: ') + r.message; } catch (e) { out.textContent = 'Error: ' + e.message; } };
+    row.append(inp, save, test, del, out); div.append(h, p, row); box.append(div);
+  }
+}
+
 function readBins() {
   return [...$('#bins').rows].map(tr => ({
     name: tr.querySelector('.b-name').value.trim(), color: tr.querySelector('.b-color').value,
@@ -156,6 +205,14 @@ function render() {
     }
   }
 
+  renderKeys(s.keys || {});
+  const fi = $('#flights-info'); fi.innerHTML = '';
+  for (const f of s.flights || []) {
+    const li = document.createElement('li'), sp = document.createElement('span'), i = f.info || {};
+    sp.textContent = f.flight + ': ' + [i.from && i.to ? i.from + ' to ' + i.to : 'route not found yet', i.airline, i.status, i.terminal && 'T' + i.terminal, i.gate && 'gate ' + i.gate, i.aircraft].filter(Boolean).join(', ');
+    li.append(sp); fi.append(li);
+  }
+
   // ---- bins coming up ------------------------------------------------------
   const bu = $('#bins-upcoming'); bu.innerHTML = '';
   if (!s.bins_upcoming?.length) bu.innerHTML = '<li class="muted">No collections set up</li>';
@@ -182,6 +239,8 @@ function render() {
   if (!editing) {
     fillForm($('#night-form'), s.settings); fillForm($('#modules-form'), s.settings);
     $('#bins').innerHTML = ''; for (const b of s.settings.modules.bins.collections) binRow(b);
+    $('#flights').innerHTML = ''; for (const f of s.settings.modules.flights?.list || []) flightRow(f);
+    $('#holidays').innerHTML = ''; for (const h of s.settings.modules.holidays?.list || []) holidayRow(h);
   }
 }
 
@@ -261,12 +320,24 @@ for (const f of ['#night-form', '#modules-form']) {
   $(f).onsubmit = async e => {
     e.preventDefault();
     const body = readForm(e.target);
-    if (e.target.id === 'modules-form') setK(body, 'modules.bins.collections', readBins());
+    if (e.target.id === 'modules-form') {
+      setK(body, 'modules.bins.collections', readBins());
+      setK(body, 'modules.flights.list', readFlights());
+      setK(body, 'modules.holidays.list', readHolidays());
+    }
     try { await api('PUT', '/api/settings', body); editing = false; flash(e.target, 'Saved'); refresh(); }
     catch (err) { flash(e.target, 'Error: ' + err.message); }
   };
 }
 $('#add-bin').onclick = () => { editing = true; binRow(); };
+$('#add-flight').onclick = () => { editing = true; flightRow(); };
+$('#add-holiday').onclick = () => { editing = true; holidayRow(); };
+for (const b of $$('.preview-btn')) b.onclick = async () => {
+  const out = b.nextElementSibling;
+  try { await api('POST', '/api/preview', { key: b.dataset.preview, seconds: 30 }); out.textContent = 'On the display for 30 s'; refresh(); }
+  catch (err) { out.textContent = 'Error: ' + err.message; }
+  setTimeout(() => out.textContent = '', 5000);
+};
 $('#msg-form').onsubmit = async e => {
   e.preventDefault();
   await api('POST', '/api/messages', { text: $('#msg-text').value, color: $('#msg-color').value, minutes: +$('#msg-minutes').value, alert: $('#msg-alert').checked });

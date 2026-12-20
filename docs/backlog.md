@@ -14,6 +14,7 @@ Queued by Mark on 20 December 2026, to do after the health visibility work.
    the password, saved in flash (NVS). Then `secrets.h` only holds defaults.
 
 Also open:
+- More optional keys where they'd add something real (each module stays free by default): Met Office DataHub for weather, OpenF1 sponsor access for live timing, a plane-route source for planes overhead (adsbdb is free and could do routes now).
 - Trains module (needs a Realtime Trains API token).
 - Plane route lookup (where a plane overhead is flying from and to).
 - Test on the real panels, the LD2410C serial link and the INA226 when they arrive.

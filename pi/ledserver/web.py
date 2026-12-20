@@ -35,8 +35,9 @@ from pathlib import Path
 
 from . import __version__
 from .access import AccessVerifier
-from . import eventlog
+from . import eventlog, keys
 from .eventlog import event
+from .modules import local_now
 
 STATIC = Path(__file__).parent / "static"
 SESSION_DAYS = 7
@@ -378,6 +379,16 @@ def make_handler(app: App):
                 return self.upload_firmware()
             if path == "/api/preview":
                 return self.preview()
+            if path == "/api/keys/test":
+                try:
+                    name = str(self.json_body()["name"])
+                except (KeyError, ValueError, TypeError):
+                    return self.send(400, {"error": "bad request"})
+                if name not in keys.KEYS:
+                    return self.send(400, {"error": "unknown key"})
+                ok, msg = keys.test(name, app.store.get_key(name))
+                event("activity", f"API key {keys.KEYS[name]['label']} tested: {msg}", "info" if ok else "warn", who=self.who())
+                return self.send(200, {"ok": ok, "message": msg})
             if path == "/api/test-pattern":
                 try:
                     secs = max(5, min(120, int(self.json_body().get("seconds", 15))))
@@ -391,6 +402,21 @@ def make_handler(app: App):
         def do_PUT(self):
             if not self.write_allowed():
                 return
+            if urllib.parse.urlsplit(self.path).path == "/api/keys":
+                # {"name": "aerodatabox", "value": "..."}; an empty value removes the key
+                try:
+                    b = self.json_body()
+                    name, value = str(b["name"]), str(b.get("value", "")).strip()
+                except (KeyError, ValueError, TypeError):
+                    return self.send(400, {"error": "bad request"})
+                if name not in keys.KEYS or len(value) > 500 or any(c.isspace() for c in value):
+                    return self.send(400, {"error": "unknown key or bad value"})
+                app.store.set_key(name, value)
+                event("activity", f"API key {keys.KEYS[name]['label']} " + ("saved" if value else "removed"), who=self.who())
+                mod = app.registry.get(keys.KEYS[name]["module"])
+                if mod:
+                    mod.refresh_soon()
+                return self.send(200, keys.status(app.store)[name])
             if urllib.parse.urlsplit(self.path).path == "/api/settings":
                 try:
                     new = self.json_body()
@@ -526,6 +552,17 @@ def make_handler(app: App):
                 if not up:
                     return self.send(400, {"error": "No collections set up yet"})
                 screen = bins.screen(up[0]["bins"], "tomorrow")
+            elif key in ("flights", "holidays") and key in app.registry:
+                m = app.registry[key]
+                now = local_now()
+                if key == "flights":
+                    up = m.upcoming(now)
+                    screen = m.screen(up[0], now) if up else None
+                else:
+                    up = m.upcoming(now.date())
+                    screen = m.screen(up[0], now.date()) if up else None
+                if not screen:
+                    return self.send(400, {"error": "Nothing coming up: add one and press Save first"})
             else:
                 return self.send(400, {"error": "unknown screen"})
             app.store.preview = {"key": key, "screen": screen, "until": time.time() + secs}
@@ -559,6 +596,9 @@ def make_handler(app: App):
                 "device": app.store.device,
                 "modules": app.store.module_status,
                 "bins_upcoming": app.registry["bins"].upcoming(dt.date.today()) if "bins" in app.registry else [],
+                "keys": keys.status(app.store),
+                "flights": [{"flight": f.get("flight"), "date": f.get("date"), "info": f["info"]}
+                            for f in app.registry["flights"].upcoming(local_now())] if "flights" in app.registry else [],
                 "airports": [a for a in (app.registry["airports"].data or []) if a["ident"] != "EGPH"][:3]
                             if "airports" in app.registry else [],
                 "preview": app.store.preview if app.store.preview.get("until", 0) > time.time() else None,

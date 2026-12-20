@@ -52,6 +52,19 @@ static const char* const kIconClock[7] = {"..###..", ".#.#.#.", "#..#..#", "#..#
                                           "#.....#", ".#...#.", "..###.."};
 static const char* const kIconBin[7] = {"..###..", "#######", ".......", ".#####.",
                                         ".#.#.#.", ".#####.", ".#...#."};
+static const char* const kIconBeach[7] = {"..###..", ".#####.", "#..#..#", "...#...",
+                                          "...#...", "...#...", "#######"};  // parasol on sand
+static const char* const kIconShip[7] = {"...#...", "...##..", "...#...", ".#####.",
+                                         "#######", ".#####.", "#.#.#.#"};   // ship on waves
+static const char* const kIconCity[7] = {"....#..", ".#..#..", ".#.###.", "##.###.",
+                                         "##.####", "#######", "#######"};   // skyline
+static const char* const kIconHome[7] = {"...#...", "..###..", ".#####.", "#######",
+                                         ".##.##.", ".##.##.", ".#####."};   // house
+static const char* const kIconSnow[7] = {"...#...", "#.#.#.#", ".#####.", "###.###",
+                                         ".#####.", "#.#.#.#", "...#..."};   // snowflake
+static const char* const kIconTent[7] = {"...#...", "..#.#..", "..#.#..", ".#.#.#.",
+                                         ".#.#.#.", "#..#..#", "#######"};   // tent
+struct NamedIcon { const char* name; const char* const* rows; };
 // Wheelie bin, front view, 12 x 14 dots; drawn at double size on bin day.
 static const char* const kWheelieBin[14] = {
     "..########..", "############", "............", ".##########.", ".##.####.##.",
@@ -117,6 +130,16 @@ static void drawScrolling(Canvas& c, int16_t x0, int16_t x1, int16_t y, const ch
 static const Rgb kWhite = {255, 255, 255};
 static const Rgb kDivider = {35, 35, 35};
 
+static const char* const* iconByName(const char* n) {
+  static const NamedIcon icons[] = {
+      {"beach", kIconBeach}, {"ship", kIconShip}, {"city", kIconCity}, {"home", kIconHome},
+      {"snow", kIconSnow},   {"tent", kIconTent}, {"plane", kIconPlane}, {"train", kIconTrain},
+      {"flag", kIconFlag},   {"clock", kIconClock}, {"bin", kIconBin}};
+  for (const auto& i : icons)
+    if (txt::eq(n, i.name)) return i.rows;
+  return nullptr;
+}
+
 static void drawStatusBar(Canvas& c, const ScreenData& d) {
   fillRect(c, 0, 0, kWidth, 9, d.accent);
   int16_t x = 2;
@@ -127,6 +150,10 @@ static void drawStatusBar(Canvas& c, const ScreenData& d) {
     case Mode::Train: icon = kIconTrain; break;
     case Mode::Idle: icon = kIconClock; break;
     case Mode::Bin: icon = kIconBin; break;
+  }
+  if (d.icon[0]) {
+    const char* const* named = iconByName(d.icon);
+    if (named) icon = named;
   }
   if (icon) {
     drawIcon(c, x, 1, icon, kWhite);

@@ -362,8 +362,8 @@ class Trains(Module):
     interval = 150
 
     def fetch(self):
-        if not self.cfg().get("token"):
-            raise RuntimeError("needs a Realtime Trains API token (api-portal.rtt.io)")
+        if not (self.store.get_key("rtt") or self.cfg().get("token")):
+            raise RuntimeError("needs a Realtime Trains API key: add it under API keys")
         raise RuntimeError("not written yet: waiting for the API token to test against")
 
 
@@ -425,6 +425,185 @@ class Bins(Module):
             "lines": ["Put the bins out tonight" if when == "tomorrow" else "Collection today", ""],
             "line_colors": ["#c0c0c0", "#9a9a9a"],
         }
+
+
+# ---- next flight -----------------------------------------------------------------
+class Flights(Module):
+    # Free by default: route and airline from adsbdb (no key), times as typed in
+    # the admin. With an AeroDataBox key: real schedule, terminal, gate, aircraft
+    # and status, looked up from 7 days before (daily), then every 30 min on the day.
+    name = "flights"
+    interval = 1800
+    CACHE = "flights-cache.json"
+
+    def upcoming(self, now: dt.datetime) -> list[dict]:
+        out = []
+        for f in self.cfg().get("list", []):
+            try:
+                day = dt.date.fromisoformat(f["date"])
+                hh, mm = (int(x) for x in (f.get("time") or "00:00").split(":"))
+            except (KeyError, ValueError):
+                continue
+            when = dt.datetime.combine(day, dt.time(hh, mm)).astimezone()
+            info = (self.data or {}).get(self.cache_key(f), {})
+            dep = info.get("dep_local")
+            if dep:
+                try:
+                    when = dt.datetime.fromisoformat(dep)
+                except ValueError:
+                    pass
+            if when > now - dt.timedelta(hours=1):
+                out.append({**f, "when": when, "info": info})
+        return sorted(out, key=lambda x: x["when"])
+
+    @staticmethod
+    def cache_key(f: dict) -> str:
+        return f"{f.get('flight', '').replace(' ', '').upper()}@{f.get('date', '')}"
+
+    def fetch(self):
+        p = self.store.dir / self.CACHE
+        try:
+            cache = json.loads(p.read_text())
+        except (OSError, ValueError):
+            cache = {}
+        now = local_now()
+        key = self.store.get_key("aerodatabox")
+        errors = []
+        for f in self.upcoming(now):
+            ck, num = self.cache_key(f), f.get("flight", "").replace(" ", "").upper()
+            info = cache.get(ck, {})
+            if not num:
+                continue
+            if "route_at" not in info:  # route once per flight, free
+                try:
+                    r = http_json(f"https://api.adsbdb.com/v0/callsign/{urllib.parse.quote(num)}")["response"]
+                    fr = r.get("flightroute") if isinstance(r, dict) else None
+                    if fr:
+                        info.update({
+                            "airline": fr["airline"]["name"],
+                            "from": fr["origin"]["iata_code"], "from_city": fr["origin"]["municipality"],
+                            "to": fr["destination"]["iata_code"], "to_city": fr["destination"]["municipality"],
+                        })
+                    info["route_at"] = time.time()
+                    time.sleep(1)
+                except Exception as e:
+                    errors.append(f"{num} route: {e}")
+            days = (f["when"] - now).total_seconds() / 86400
+            due = 1800 if days < 1 else 86400
+            if key and days <= 7 and time.time() - info.get("adb_at", 0) > due:
+                try:
+                    info.update(self.aerodatabox(key, num, f["date"]))
+                    info["adb_at"] = time.time()
+                except Exception as e:
+                    errors.append(f"{num} details: {e}")
+            cache[ck] = info
+        p.write_text(json.dumps(cache))
+        self.data = cache
+        if errors:
+            raise RuntimeError("; ".join(errors)[:200])
+
+    @staticmethod
+    def aerodatabox(key: str, num: str, date: str) -> dict:
+        req = urllib.request.Request(
+            f"https://aerodatabox.p.rapidapi.com/flights/number/{urllib.parse.quote(num)}/{date}",
+            headers={"X-RapidAPI-Key": key, "X-RapidAPI-Host": "aerodatabox.p.rapidapi.com", "User-Agent": UA})
+        try:
+            with urllib.request.urlopen(req, timeout=15) as r:
+                body = r.read()
+        except urllib.error.HTTPError as e:
+            if e.code == 429:
+                raise RateLimited(req.full_url, 3600) from None
+            raise
+        flights = json.loads(body) if body.strip() else []
+        if not flights:
+            return {"status": "not found for that date"}
+        x = flights[0]
+        dep, arr = x.get("departure", {}), x.get("arrival", {})
+
+        def t(side, k):
+            return (side.get(k) or {}).get("local", "")
+
+        out = {
+            "status": x.get("status", ""), "aircraft": (x.get("aircraft") or {}).get("model", ""),
+            "airline": (x.get("airline") or {}).get("name", ""),
+            "from": (dep.get("airport") or {}).get("iata", ""), "to": (arr.get("airport") or {}).get("iata", ""),
+            "from_city": (dep.get("airport") or {}).get("municipalityName", ""),
+            "to_city": (arr.get("airport") or {}).get("municipalityName", ""),
+            "terminal": dep.get("terminal", ""), "gate": dep.get("gate", ""),
+            "dep_sched": t(dep, "scheduledTime"), "dep_rev": t(dep, "revisedTime"),
+            "arr_sched": t(arr, "scheduledTime"),
+        }
+        local = out["dep_rev"] or out["dep_sched"]
+        if local:  # "2027-03-06 07:15+00:00" -> ISO
+            out["dep_local"] = local.replace(" ", "T")
+        return {k: v for k, v in out.items() if v}
+
+    def screen(self, f: dict, now: dt.datetime) -> dict:
+        i = f["info"]
+        frm, to = i.get("from", ""), i.get("to", "")
+        route = f"{frm} > {to} " if frm and to else ""
+        when = f["when"].astimezone()
+        line1 = f"{f.get('flight', '').upper()} {f'{when:%a} {when.day} {when:%b %H:%M}'}"
+        extras = [x for x in (i.get("status"), f"T{i['terminal']}" if i.get("terminal") else "",
+                              f"Gate {i['gate']}" if i.get("gate") else "", i.get("aircraft")) if x]
+        line2 = " ".join(extras) if extras else (
+            f"{i.get('from_city', '')} to {i.get('to_city', '')}" if i.get("to_city") else (f.get("note") or ""))
+        left = f["when"] - now
+        return {"mode": "plane", "layout": "standard", "label": "NEXT FLIGHT", "accent": "#0d47a1",
+                "headline": ascii_text(route + ("now" if left.total_seconds() <= 0 else countdown(left))),
+                "headline_color": "#ffffff",
+                "lines": [ascii_text(line1), ascii_text(line2)], "line_colors": ["#8fc3ff", "#9a9a9a"]}
+
+    def candidates(self, now):
+        up = self.upcoming(now)
+        return [{"priority": 0, "key": "flight", "screen": self.screen(up[0], now)}] if up else []
+
+
+# ---- next holidays ---------------------------------------------------------------
+HOLIDAY_TYPES = {  # type -> (status bar icon, accent colour)
+    "beach": ("beach", "#00838f"), "cruise": ("ship", "#1565c0"), "city": ("city", "#6a1b9a"),
+    "staycation": ("home", "#2e7d32"), "ski": ("snow", "#0277bd"), "camping": ("tent", "#558b2f"),
+    "other": ("plane", "#ef6c00"),
+}
+
+
+class Holidays(Module):
+    name = "holidays"
+    interval = 3600
+
+    def upcoming(self, today: dt.date) -> list[dict]:
+        out = []
+        for h in self.cfg().get("list", []):
+            try:
+                start = dt.date.fromisoformat(h["start"])
+                end = dt.date.fromisoformat(h.get("end") or h["start"])
+            except (KeyError, ValueError):
+                continue
+            if end >= today:
+                out.append({**h, "start_d": start, "end_d": end})
+        return sorted(out, key=lambda h: h["start_d"])
+
+    def screen(self, h: dict, today: dt.date) -> dict:
+        icon, accent = HOLIDAY_TYPES.get(h.get("type", "other"), HOLIDAY_TYPES["other"])
+        s, e = h["start_d"], h["end_d"]
+        nights = (e - s).days
+        if s <= today:
+            head = f"Day {(today - s).days + 1} of {nights + 1}"
+            label = "ON HOLIDAY"
+        else:
+            d = (s - today).days
+            head = "Tomorrow!" if d == 1 else f"{d} days to go"
+            label = "NEXT HOLIDAY"
+        dates = f"{s:%a} {s.day} {s:%b}" + (f" to {e:%a} {e.day} {e:%b}" if nights else "")
+        kind = h.get("type", "other").capitalize()
+        return {"mode": "idle", "icon": icon, "layout": "standard", "label": label, "accent": accent,
+                "headline": ascii_text(f"{h.get('name', 'Holiday')}: {head}"), "headline_color": "#ffffff",
+                "lines": [ascii_text(dates + (f", {nights} nights" if nights else "")), ascii_text(kind)],
+                "line_colors": ["#ffd54f", "#9a9a9a"]}
+
+    def candidates(self, now):
+        up = self.upcoming(now.date())[: int(self.cfg().get("show", 2))]
+        return [{"priority": 0, "key": f"holiday-{i}", "screen": self.screen(h, now.date())} for i, h in enumerate(up)]
 
 
 # ---- nearest airports' radio frequencies (OurAirports, admin only) ---------------
@@ -525,7 +704,7 @@ class Clock(Module):
         }}]
 
 
-ALL = [Clock, Weather, F1, Planes, Trains, Bins, Airports]
+ALL = [Clock, Weather, F1, Planes, Trains, Bins, Flights, Holidays, Airports]
 
 
 def start_all(store) -> dict:

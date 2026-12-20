@@ -19,6 +19,7 @@ void resetScreen(ScreenData& d) {
   d.layout = Layout::Standard;
   d.mode = Mode::Idle;
   d.label[0] = 0;
+  d.icon[0] = 0;
   // the clock is owned by the host, keep it
   d.accent = {40, 40, 160};
   d.heading = -1;
@@ -94,6 +95,7 @@ bool applyField(ScreenData& d, const char* k, const char* v) {
     return true;
   }
   if (txt::eq(k, "label")) return set(d.label, v), true;
+  if (txt::eq(k, "icon")) return set(d.icon, v), true;
   if (txt::eq(k, "clock")) return set(d.clock, v), true;
   if (txt::eq(k, "accent")) return parseColor(v, d.accent);
   if (txt::eq(k, "heading")) {

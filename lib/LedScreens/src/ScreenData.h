@@ -34,6 +34,7 @@ struct BinSlot {   // one wheelie bin on the bin day screen
 struct ScreenData {
   Layout layout;
   Mode mode;
+  char icon[8];     // status bar icon by name (beach, ship, city, home, snow, tent, plane...); empty = by mode
   char label[24];   // status bar label, e.g. "PLANE OVERHEAD"
   char clock[8];    // "18:42"; the host sets this every second
   Rgb accent;       // status bar colour

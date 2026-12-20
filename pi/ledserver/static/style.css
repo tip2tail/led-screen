@@ -72,3 +72,8 @@ details.atc h3 { font-size: .95em; margin: .8em 0 .2em; }
 #other-airports details { margin: .3em 0; }
 #other-airports summary { cursor: pointer; }
 
+
+.keycard { border: 1px solid #2a2a2a; border-radius: 8px; padding: .5em .8em; margin: .5em 0; }
+.keycard h3 { margin: .2em 0; font-size: 1em; }
+.keycard .row { align-items: center; }
+

@@ -90,3 +90,33 @@ https://www.aurora.nats.co.uk/htmlAIP/Publications/2026-11-26-AIRAC/html/eAIP/EG
 Frequencies change from time to time: re-check the AIP each year and update
 `pi/ledserver/static/index.html`. "Tune to" converts the 8.33 kHz channel names to
 the frequency a scanner needs.
+## Next flight
+
+Modules > Next flight: add the flight number (`BA 1441` or `U2 6807`), date and
+departure time. The display counts down with the route, e.g. `EDI > LHR 75d 8h`.
+
+- **Free (default)**: route and airline from adsbdb.com (no key), looked up once
+  per flight; the time is the one you typed.
+- **With an AeroDataBox key**: from 7 days before, daily, then every 30 minutes
+  on the day: scheduled and revised departure, terminal, gate, aircraft and
+  status. The free Basic plan's monthly quota is small (hundreds of units; check
+  RapidAPI's pricing page), so the lookups are rationed. Untested until a key is
+  added.
+
+## Next holiday
+
+Modules > Next holiday: name, type, first and last day. Types: beach, cruise,
+city, staycation, ski, camping, other; each has its own icon and colour. Shows
+"N days to go", then "Day 3 of 8" while you're away. "How many to show" puts
+the next few in the idle rotation.
+
+Both have **Show on the display (30 s)**, like the bins.
+
+## API keys
+
+Every module works on a free source without a key. Modules > API keys lists the
+optional keys, what each adds, where to sign up, and has Save, Test and Remove.
+Keys are stored in `/var/lib/led-display/auth.json` (mode 600, never in GitHub),
+shown only as the last four characters, and never written to the logs (only
+"saved", "removed" and test results). Code: `pi/ledserver/keys.py`. Current keys:
+AeroDataBox (flight details) and Realtime Trains (needed for trains).

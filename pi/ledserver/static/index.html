@@ -119,11 +119,22 @@
           <label>Below (ft) <input type="number" min="1000" max="45000" step="500" data-k="modules.planes.max_alt_ft"></label>
           <label>Show for (s) <input type="number" min="5" max="120" data-k="modules.planes.show_seconds"></label>
         </div>
-        <label class="check"><input type="checkbox" data-k="modules.trains.enabled"> Trains (Realtime Trains, needs a token, not written yet)</label>
+        <label class="check"><input type="checkbox" data-k="modules.trains.enabled"> Trains (Realtime Trains: needs its API key below; not written yet)</label>
         <div class="row">
           <label>Station code <input data-k="modules.trains.station" maxlength="3"></label>
-          <label>API token <input type="password" autocomplete="off" data-k="modules.trains.token"></label>
         </div>
+        <h2>Next flight</h2>
+        <label class="check"><input type="checkbox" data-k="modules.flights.enabled"> Count down to my next flight</label>
+        <table class="bins"><thead><tr><th>Flight (e.g. U2 6807)</th><th>Date</th><th>Departs (local)</th><th>Note</th><th></th></tr></thead><tbody id="flights"></tbody></table>
+        <button type="button" id="add-flight" class="quiet">Add flight</button>
+        <ul id="flights-info" class="list"></ul>
+        <p><button type="button" class="preview-btn" data-preview="flights">Show on the display (30 s)</button> <span class="saved" aria-live="polite"></span></p>
+        <h2>Next holiday</h2>
+        <label class="check"><input type="checkbox" data-k="modules.holidays.enabled"> Count down to holidays</label>
+        <label>How many upcoming holidays to show <input type="number" min="1" max="4" data-k="modules.holidays.show"></label>
+        <table class="bins"><thead><tr><th>Name</th><th>Type</th><th>From</th><th>To</th><th></th></tr></thead><tbody id="holidays"></tbody></table>
+        <button type="button" id="add-holiday" class="quiet">Add holiday</button>
+        <p><button type="button" class="preview-btn" data-preview="holidays">Show on the display (30 s)</button> <span class="saved" aria-live="polite"></span></p>
         <label class="check"><input type="checkbox" data-k="modules.bins.enabled"> Bin day reminders</label>
         <label>Remind the evening before from <input type="time" data-k="modules.bins.remind_from"></label>
         <table class="bins"><thead><tr><th>Bin</th><th>Colour</th><th>A collection date</th><th>Every (days)</th><th></th></tr></thead><tbody id="bins"></tbody></table>
@@ -132,6 +143,9 @@
         <ul id="bins-upcoming" class="list"></ul>
         <p><button type="button" id="bins-preview">Show the reminder on the display (30 s)</button> <span class="saved" id="bins-preview-result" aria-live="polite"></span></p>
         <p class="muted">Shows the next collection's "BIN DAY TOMORROW" screen on the board and in the viewer above, even at night. Save any changes first.</p>
+        <h2>API keys (optional)</h2>
+        <p class="muted">Everything works on free sources without keys. A key upgrades a module. Keys are kept on the Pi only (not in GitHub or the logs) and are never shown again in full.</p>
+        <div id="keys"></div>
         <h2>Updates</h2>
         <label class="check"><input type="checkbox" data-k="ota.auto"> Let the board install uploaded firmware by itself</label>
         <button type="submit">Save</button> <span class="saved" aria-live="polite"></span>

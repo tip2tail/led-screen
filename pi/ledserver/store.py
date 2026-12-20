@@ -42,6 +42,8 @@ DEFAULT_SETTINGS: dict = {
         "planes": {"enabled": True, "radius_km": 3.0, "max_alt_ft": 15000, "show_seconds": 25},
         "trains": {"enabled": False, "token": "", "station": "FLD"},
         "bins": {"enabled": False, "remind_from": "17:00", "collections": []},
+        "flights": {"enabled": False, "list": []},
+        "holidays": {"enabled": False, "show": 2, "list": []},
     },
     "ota": {"auto": True},
 }
@@ -172,6 +174,20 @@ class Store:
     def set_access(self, team: str, aud: str) -> None:
         with self.lock:
             self.auth["access_team"], self.auth["access_aud"] = team, aud
+            self._save("auth.json", self.auth, private=True)
+
+    # ---- optional API keys (auth.json, mode 600; see keys.py) ----------------------
+    def get_key(self, name: str) -> str:
+        self._reload_auth()
+        return self.auth.get("keys", {}).get(name, "")
+
+    def set_key(self, name: str, value: str) -> None:
+        with self.lock:
+            keys = self.auth.setdefault("keys", {})
+            if value:
+                keys[name] = value
+            else:
+                keys.pop(name, None)
             self._save("auth.json", self.auth, private=True)
 
     def device_token(self) -> str:

@@ -84,3 +84,7 @@ name underneath, and `lines.0` centred along the bottom:
 
 The Pi also sends `headline` (the names joined with " + ") so renderers older than
 firmware 0.3.1 / the current `screens.wasm` still show something sensible.
+
+## Status bar icon by name
+
+`"icon"` overrides the mode's icon: `beach`, `ship`, `city`, `home`, `snow`, `tent`, `plane`, `train`, `flag`, `clock`, `bin` (firmware 0.3.2+).
