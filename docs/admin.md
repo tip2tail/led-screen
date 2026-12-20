@@ -40,3 +40,19 @@ brightness and firmware. If the board isn't polling, it shows what the board
 `python emulator\build.py` (needs LLVM) also copies the wasm into
 `pi/ledserver/static/`. Without LLVM, `python tools\extract_wasm.py` copies it
 out of `emulator/dist/index.html`. Then redeploy with `.\tools\deploy-pi.ps1`.
+
+## Logs
+
+The **Logs** tab has three lists, newest first:
+
+- **Server messages** (kept 3 days): start-ups, a data source failing and working
+  again, refused Cloudflare sign-ins. Tick "Warnings and errors only" to filter.
+- **Board events** (kept 3 days): online/offline, restarts, firmware changes, OTA
+  progress, the presence sensor (at most every 10 minutes).
+- **Activity** (kept 30 days): sign-ins (password or Cloudflare, with email and IP),
+  wrong passwords, setting changes (names and old -> new values; tokens never
+  shown), messages, firmware uploads, log outs.
+
+Files are `/var/lib/led-display/logs/<kind>-<date>.jsonl`: only events are written
+(never the board's polls), so the SD card sees a few small writes an hour. Old days
+are deleted automatically. Code: `pi/ledserver/eventlog.py`.

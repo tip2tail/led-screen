@@ -62,6 +62,7 @@ See [docs/firmware.md](docs/firmware.md) before changing `setup()` or `platformi
 
 ## Working style
 
+- Repo: https://github.com/tip2tail/led-screen (branch `main`), commits as tip2tail.
 - Small, reviewable commits. Don't push without asking. Ask before installing anything.
 - If something fails twice, stop and report what was tried.
 - Say clearly when something is unverified (for example, anything that needs
