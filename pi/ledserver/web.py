@@ -559,6 +559,8 @@ def make_handler(app: App):
                 "device": app.store.device,
                 "modules": app.store.module_status,
                 "bins_upcoming": app.registry["bins"].upcoming(dt.date.today()) if "bins" in app.registry else [],
+                "airports": [a for a in (app.registry["airports"].data or []) if a["ident"] != "EGPH"][:3]
+                            if "airports" in app.registry else [],
                 "preview": app.store.preview if app.store.preview.get("until", 0) > time.time() else None,
                 "firmware": app.store.firmware_meta(),
                 "now": time.time(),

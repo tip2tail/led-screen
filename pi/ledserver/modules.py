@@ -427,6 +427,73 @@ class Bins(Module):
         }
 
 
+# ---- nearest airports' radio frequencies (OurAirports, admin only) ---------------
+class Airports(Module):
+    # Community data from OurAirports, refreshed weekly: 12.8 MB + 1.3 MB of CSV,
+    # streamed and filtered to airports within RADIUS_KM, so memory stays small.
+    name = "airports"
+    interval = 7 * 86400
+    min_gap = 0  # a settings save only refetches if the home location moved (cache check)
+    RADIUS_KM = 150
+    BASE = "https://davidmegginson.github.io/ourairports-data/"
+    CACHE = "airports-cache.json"
+
+    def enabled(self) -> bool:
+        return True  # admin information only, never on the display
+
+    def fetch(self):
+        loc = self.store.get_settings()["location"]
+        p = self.store.dir / self.CACHE
+        try:
+            c = json.loads(p.read_text())
+            if time.time() - c["at"] < self.interval and c.get("home") == [loc["lat"], loc["lon"]]:
+                self.data = c["airports"]
+                return
+        except (OSError, ValueError, KeyError):
+            pass
+        near = {}
+        for row in self.csv_rows("airports.csv"):
+            if row.get("type") not in ("large_airport", "medium_airport", "small_airport"):
+                continue
+            try:
+                km = haversine_km(loc["lat"], loc["lon"], float(row["latitude_deg"]), float(row["longitude_deg"]))
+            except (KeyError, ValueError):
+                continue
+            if km <= self.RADIUS_KM:
+                near[row["ident"]] = {"ident": row["ident"], "name": row["name"], "type": row["type"],
+                                      "km": round(km, 1), "freqs": []}
+        time.sleep(2)
+        for row in self.csv_rows("airport-frequencies.csv"):
+            a = near.get(row.get("airport_ident"))
+            if a:
+                try:
+                    mhz = float(row["frequency_mhz"])
+                except (KeyError, ValueError):
+                    continue
+                if 108 <= mhz <= 137:  # airband only; the data has the odd stray entry
+                    a["freqs"].append({"type": row["type"], "desc": row["description"], "mhz": mhz})
+        # "controlled": has a tower, approach or radar frequency
+        ctrl = [a for a in near.values()
+                if any(f["type"].upper() in ("TWR", "APP", "RDR", "RADAR", "A/G", "AFIS") for f in a["freqs"])]
+        ctrl.sort(key=lambda a: a["km"])
+        self.data = ctrl[:8]
+        p.write_text(json.dumps({"at": time.time(), "home": [loc["lat"], loc["lon"]], "airports": self.data}))
+
+    def csv_rows(self, name: str):
+        import csv
+        import io
+        req = urllib.request.Request(self.BASE + name, headers={"User-Agent": UA})
+        with urllib.request.urlopen(req, timeout=60) as r:
+            yield from csv.DictReader(io.TextIOWrapper(r, encoding="utf-8", newline=""))
+
+
+def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp, dl = p2 - p1, math.radians(lon2 - lon1)
+    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 6371 * 2 * math.asin(math.sqrt(a))
+
+
 # ---- idle board (split screen: F1 left, weather or trains right) -----------------
 class Clock(Module):
     name = "clock"
@@ -458,7 +525,7 @@ class Clock(Module):
         }}]
 
 
-ALL = [Clock, Weather, F1, Planes, Trains, Bins]
+ALL = [Clock, Weather, F1, Planes, Trains, Bins, Airports]
 
 
 def start_all(store) -> dict:

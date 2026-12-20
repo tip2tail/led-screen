@@ -33,7 +33,8 @@
     <div class="panel-wrap"><canvas id="led" width="1024" height="256" aria-label="Live view of the display"></canvas></div>
     <p class="muted" id="now-showing"></p>
       <details class="atc">
-        <summary>Edinburgh ATC frequencies (EGPH)</summary>
+        <summary>Nearest airports: radio frequencies</summary>
+        <h3>Edinburgh (EGPH), checked against the official AIP</h3>
         <table class="atc-table">
           <thead><tr><th>Service</th><th>Callsign</th><th>Channel</th><th>Tune to</th><th>Hours (local)</th><th>Notes</th></tr></thead>
           <tbody>
@@ -49,6 +50,9 @@
           </tbody>
         </table>
         <p class="muted">From the UK AIP (NATS), EGPH AD 2.18, AIRAC 26 November 2026. The AIP gives 8.33 kHz channel names; "Tune to" is the actual frequency to set on a scanner. 128.975 and 121.975 need a scanner with 8.33 kHz steps. Airband is 118 to 137 MHz AM, which a CB set (27 MHz) can't receive. Listening only: transmitting needs a licence.</p>
+        <h3>Other airports nearby</h3>
+        <div id="other-airports"></div>
+        <p class="muted">Other airports: community data from OurAirports (ourairports.com), refreshed weekly and nearest to the home location in Modules. It can lag behind official changes: check the UK AIP before relying on it.</p>
       </details>
 
     <nav id="tabs" role="tablist">

@@ -67,3 +67,8 @@ details.atc summary { cursor: pointer; color: #c0c0c0; }
 table.atc-table { width: 100%; border-collapse: collapse; font-size: .9em; margin-top: .5em; }
 table.atc-table td, table.atc-table th { text-align: left; padding: .3em .5em; border-bottom: 1px solid #2a2a2a; vertical-align: top; }
 table.atc-table td.mhz { font-family: ui-monospace, monospace; color: #ffb000; white-space: nowrap; }
+
+details.atc h3 { font-size: .95em; margin: .8em 0 .2em; }
+#other-airports details { margin: .3em 0; }
+#other-airports summary { cursor: pointer; }
+

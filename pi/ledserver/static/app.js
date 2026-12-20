@@ -136,6 +136,26 @@ function render() {
     if (near != null) { dot.style.left = Math.min(100, near / 6) + '%'; dot.className = d.target === '2' ? 'still' : 'moving'; }
   }
 
+  // ---- other nearby airports (collapsed, community data) ---------------------
+  const oa = $('#other-airports'), sig = JSON.stringify((s.airports || []).map(a => a.ident));
+  if (oa.dataset.sig !== sig) {  // rebuild only when the list changes, so open cards stay open
+    oa.dataset.sig = sig; oa.innerHTML = '';
+    if (!s.airports?.length) oa.innerHTML = '<p class="muted">Loading (fetched weekly)...</p>';
+    for (const a of s.airports || []) {
+      const det = document.createElement('details'), sum = document.createElement('summary');
+      sum.textContent = a.name + ' (' + a.ident + '), ' + Math.round(a.km) + ' km';
+      const tb = document.createElement('table'); tb.className = 'atc-table';
+      tb.innerHTML = '<thead><tr><th>Type</th><th>Description</th><th>MHz</th></tr></thead>';
+      const body = tb.createTBody();
+      for (const f of a.freqs.sort((x, y) => x.mhz - y.mhz)) {
+        const tr = body.insertRow();
+        tr.insertCell().textContent = f.type; tr.insertCell().textContent = f.desc;
+        const c = tr.insertCell(); c.className = 'mhz'; c.textContent = f.mhz.toFixed(3);
+      }
+      det.append(sum, tb); oa.append(det);
+    }
+  }
+
   // ---- bins coming up ------------------------------------------------------
   const bu = $('#bins-upcoming'); bu.innerHTML = '';
   if (!s.bins_upcoming?.length) bu.innerHTML = '<li class="muted">No collections set up</li>';
