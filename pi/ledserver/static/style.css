@@ -47,13 +47,18 @@ details.card .status { margin: .8em 0 0; }
 
 /* ---- forms ---- */
 label { display: block; margin: 8px 0; }
-label.check { display: flex; gap: 8px; align-items: center; }
+label.check { display: flex; gap: 8px; align-items: center; margin: 12px 0; }
 label.inline { display: inline-flex; gap: .4em; align-items: center; margin: 0; }
 input, select { font: inherit; background: #1f1f1f; color: var(--fg); border: 1px solid #333; border-radius: 6px; padding: 6px 8px; }
-input[type=color] { padding: 2px; height: 2.2em; width: 3.5em; }
-label > input:not([type=checkbox]):not([type=color]), label > select { display: block; width: 100%; max-width: 420px; margin-top: 2px; }
-.row { display: flex; gap: 16px; flex-wrap: wrap; }
-.row label { flex: 1; min-width: 140px; }
+input[type=color] { padding: 3px; cursor: pointer; }
+/* one form layout everywhere: label above, field below, same height, aligned grid */
+input:not([type=checkbox]):not([type=file]), select { height: 2.4em; }
+label > input:not([type=checkbox]), label > select { display: block; width: 100%; margin-top: 4px; }
+label > input[type=number], label > input[type=time], label > input[type=date], label > select { max-width: 320px; }
+.row label > input, .row label > select { max-width: none; }
+label > input[type=file] { padding: 6px 0; border: 0; background: none; }
+.row { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0 16px; align-items: end; }
+.row label { min-width: 0; }
 button { font: inherit; background: var(--accent); color: #fff; border: 0; border-radius: 6px; padding: 8px 14px; cursor: pointer; }
 button.quiet { background: #2c2c2c; }
 button:disabled { opacity: .45; cursor: default; }
@@ -80,7 +85,7 @@ table.rows input:not([type=color]), table.rows select { width: 9.5em; }
 /* ---- API key box inside a card ---- */
 .keycard { border: 1px dashed #3a3a3a; border-radius: 8px; padding: .6em .8em; margin: 1em 0 0; }
 .keycard h3 { margin: .1em 0 .3em; color: var(--fg); }
-.keycard .row { align-items: center; gap: 8px; }
+.keycard .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .keycard input { flex: 1; min-width: 12em; }
 
 /* ---- logs, radar, airband ---- */
