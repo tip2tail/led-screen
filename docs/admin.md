@@ -81,3 +81,12 @@ to the bins first: the preview uses the saved settings.
 
 Under the hood this is a general preview (`POST /api/preview {key, seconds}`),
 ready for other screens.
+## Edinburgh ATC frequencies
+
+A fold-out card under the viewer lists Edinburgh Airport's (EGPH) radio channels for
+listening on an airband scanner: ATIS, Approach, Radar, Tower, Ground, Fire and
+121.5. Source: UK AIP (NATS) EGPH AD 2.18, AIRAC 26 November 2026, at
+https://www.aurora.nats.co.uk/htmlAIP/Publications/2026-11-26-AIRAC/html/eAIP/EG-AD-2.EGPH-en-GB.html.
+Frequencies change from time to time: re-check the AIP each year and update
+`pi/ledserver/static/index.html`. "Tune to" converts the 8.33 kHz channel names to
+the frequency a scanner needs.

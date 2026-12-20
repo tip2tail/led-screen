@@ -32,6 +32,24 @@
 
     <div class="panel-wrap"><canvas id="led" width="1024" height="256" aria-label="Live view of the display"></canvas></div>
     <p class="muted" id="now-showing"></p>
+      <details class="atc">
+        <summary>Edinburgh ATC frequencies (EGPH)</summary>
+        <table class="atc-table">
+          <thead><tr><th>Service</th><th>Callsign</th><th>Channel</th><th>Tune to</th><th>Hours (local)</th><th>Notes</th></tr></thead>
+          <tbody>
+            <tr><td>ATIS</td><td>Edinburgh Information</td><td class="mhz">131.355</td><td class="mhz">131.350</td><td>24 h</td><td>Recorded weather and runway in use. Also by phone: 0131 348 4823</td></tr>
+            <tr><td>Approach</td><td>Edinburgh Approach</td><td class="mhz">121.205</td><td class="mhz">121.200</td><td>24 h</td><td>Also the control zone channel</td></tr>
+            <tr><td>Radar</td><td>Edinburgh Radar</td><td class="mhz">121.205</td><td class="mhz">121.200</td><td>24 h</td><td>Subject to NOTAM</td></tr>
+            <tr><td>Radar</td><td>Edinburgh Radar</td><td class="mhz">128.980</td><td class="mhz">128.975</td><td>24 h</td><td>As directed by ATC</td></tr>
+            <tr><td>Tower</td><td>Edinburgh Tower</td><td class="mhz">118.705</td><td class="mhz">118.700</td><td>24 h</td><td>Takeoffs and landings; handles ground too outside Ground's hours</td></tr>
+            <tr><td>Ground</td><td>Edinburgh Ground</td><td class="mhz">121.755</td><td class="mhz">121.750</td><td>06:00 to 22:00</td><td>Taxiing and stands</td></tr>
+            <tr><td>Ground</td><td></td><td class="mhz">121.980</td><td class="mhz">121.975</td><td>06:00 to 22:00</td><td>As directed by ATC</td></tr>
+            <tr><td>Fire</td><td>Edinburgh Fire</td><td class="mhz">121.605</td><td class="mhz">121.600</td><td>Emergencies</td><td>Fire crews at an aircraft on the ground</td></tr>
+            <tr><td>Emergency</td><td></td><td class="mhz">121.500</td><td class="mhz">121.500</td><td>On request</td><td>International distress frequency</td></tr>
+          </tbody>
+        </table>
+        <p class="muted">From the UK AIP (NATS), EGPH AD 2.18, AIRAC 26 November 2026. The AIP gives 8.33 kHz channel names; "Tune to" is the actual frequency to set on a scanner. 128.975 and 121.975 need a scanner with 8.33 kHz steps. Airband is 118 to 137 MHz AM, which a CB set (27 MHz) can't receive. Listening only: transmitting needs a licence.</p>
+      </details>
 
     <nav id="tabs" role="tablist">
       <button role="tab" data-tab="messages" aria-selected="true">Messages</button>

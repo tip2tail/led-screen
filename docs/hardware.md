@@ -78,8 +78,7 @@ PETG, about 400 g.
 ## Parts still to buy
 
 Acrylic front (650 x 170 mm), 2 x 1000 µF 10 V capacitors, panel-mount USB-C,
-M3 heat-set inserts, optional BH1750 light sensor for night dimming, filament.
-Optional plane radar for the Pi: RTL-SDR Blog V4 and a 1090 MHz antenna.
+M3 heat-set inserts, filament.
 
 ## Presence sensor
 

@@ -61,3 +61,9 @@ tr.lvl-error td:nth-child(2), tr.lvl-error td:nth-child(3) { color: #ff6b6b; }
 
 .list li .swatch { flex: 0 0 .9em; width: .9em; padding: 0; }
 
+
+details.atc { margin: .5em 0 1em; }
+details.atc summary { cursor: pointer; color: #c0c0c0; }
+table.atc-table { width: 100%; border-collapse: collapse; font-size: .9em; margin-top: .5em; }
+table.atc-table td, table.atc-table th { text-align: left; padding: .3em .5em; border-bottom: 1px solid #2a2a2a; vertical-align: top; }
+table.atc-table td.mhz { font-family: ui-monospace, monospace; color: #ffb000; white-space: nowrap; }

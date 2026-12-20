@@ -17,4 +17,4 @@ Also open:
 - Trains module (needs a Realtime Trains API token).
 - Plane route lookup (where a plane overhead is flying from and to).
 - Test on the real panels, the LD2410C serial link and the INA226 when they arrive.
-- Optional BH1750 light sensor on the same I2C bus for automatic brightness.
+- Not planned (Mark, 20 Dec 2026): a light sensor (night mode is schedule-based) and an RTL-SDR plane receiver (planes come from adsb.fi; Mark uses Flightradar24).
