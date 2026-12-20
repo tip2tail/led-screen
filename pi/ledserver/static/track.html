@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flight tracker</title>
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/viewer.js" defer></script>
+<script src="/static/track.js" defer></script>
+</head>
+<body>
+<main class="track">
+  <header><h1 id="t-title">Flight tracker</h1></header>
+  <div class="card" id="t-none" hidden><p>No flight coming up.</p></div>
+  <div class="card" id="t-login" hidden><p>This page needs a sign-in.</p></div>
+  <div id="t-main" hidden>
+    <div class="card">
+      <div class="route">
+        <div><b id="t-from"></b><span class="muted" id="t-from-city"></span></div>
+        <svg id="t-map" viewBox="0 0 300 60" aria-hidden="true">
+          <line x1="15" y1="30" x2="285" y2="30" class="path"></line>
+          <line x1="15" y1="30" x2="15" y2="30" class="done" id="t-done"></line>
+          <circle cx="15" cy="30" r="5" class="end"></circle><circle cx="285" cy="30" r="5" class="end"></circle>
+          <text x="15" y="36" id="t-plane" text-anchor="middle">&#9992;</text>
+        </svg>
+        <div class="end-r"><b id="t-to"></b><span class="muted" id="t-to-city"></span></div>
+      </div>
+      <p class="big" id="t-state"></p>
+      <dl class="kv" id="t-facts"></dl>
+    </div>
+    <div class="card">
+      <h2>What the sign at home is showing</h2>
+      <div class="panel-wrap"><canvas id="led" width="1024" height="256" aria-label="The LED sign"></canvas></div>
+    </div>
+    <p class="muted" id="t-updated"></p>
+  </div>
+</main>
+</body>
+</html>

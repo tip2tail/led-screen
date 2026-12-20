@@ -216,6 +216,8 @@ function render() {
   }
 
   renderKeys(s.keys || {});
+  const u = s.flights_usage || {};
+  $('#adb-usage').textContent = u.month ? 'Used this month: ' + u.units + ' of ' + u.budget + ' units (' + u.lookups + ' lookups, 2 units each). About 24 units per flight. Lookups stop at the budget; the free route and tracking carry on.' : '';
   const fi = $('#flights-info'); fi.innerHTML = '';
   for (const f of s.flights || []) {
     const li = document.createElement('li'), sp = document.createElement('span'), i = f.info || {};

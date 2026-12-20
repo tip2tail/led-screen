@@ -351,6 +351,16 @@ def make_handler(app: App):
                         return self.send(401, {"error": "Cloudflare Access sign-in missing or expired. Reload the page.", "access": True})
                     return self.send(401, {"error": "login", "setup": not app.store.has_password()})
                 return self.send(200, self.state())
+            if path == "/track":
+                # Family flight tracking page. For now only for a signed-in admin;
+                # sharing it with the family is a separate, deliberate step.
+                return self.static("track.html")
+            if path == "/api/track":
+                if not self.logged_in():
+                    return self.send(401, {"error": "login"})
+                m = app.registry.get("flights")
+                view = m.track_view(local_now()) if m and m.enabled() else None
+                return self.send(200, {"flight": view})
             if path == "/api/logs":
                 if not self.logged_in():
                     return self.send(401, {"error": "login"})
@@ -606,6 +616,7 @@ def make_handler(app: App):
                 "modules": app.store.module_status,
                 "bins_upcoming": app.registry["bins"].upcoming(dt.date.today()) if "bins" in app.registry else [],
                 "keys": keys.status(app.store),
+                "flights_usage": app.registry["flights"].usage() if "flights" in app.registry else {},
                 "flights": [{"flight": f.get("flight"), "date": f.get("date"), "info": f["info"]}
                             for f in app.registry["flights"].upcoming(local_now())] if "flights" in app.registry else [],
                 "airports": [a for a in (app.registry["airports"].data or []) if a["ident"] != "EGPH"][:3]

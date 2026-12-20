@@ -447,12 +447,20 @@ class Bins(Module):
 
 # ---- next flight -----------------------------------------------------------------
 class Flights(Module):
-    # Free by default: route and airline from adsbdb (no key), times as typed in
-    # the admin. With an AeroDataBox key: real schedule, terminal, gate, aircraft
-    # and status, looked up from 7 days before (daily), then every 30 min on the day.
+    """Countdown to the next flight, and live tracking while it's in the air.
+
+    Free by default: route, airline, callsign and airport positions from adsbdb
+    (no key, once per flight); live position from adsb.fi by callsign (no key).
+    With an AeroDataBox key: the real schedule, terminal, gate, aircraft and status,
+    rationed to stay inside the free Basic plan (400 units a month, 2 per lookup):
+    daily from 3 days before, hourly from 6 hours before, every 30 minutes from
+    90 minutes before until departure. About 12 lookups (24 units) per flight, and
+    never more than the monthly budget set in the admin (default 300 units).
+    """
     name = "flights"
-    interval = 1800
+    interval = 600
     CACHE = "flights-cache.json"
+    UNITS_PER_LOOKUP = 2
 
     def upcoming(self, now: dt.datetime) -> list[dict]:
         out = []
@@ -464,19 +472,39 @@ class Flights(Module):
                 continue
             when = dt.datetime.combine(day, dt.time(hh, mm)).astimezone()
             info = (self.data or {}).get(self.cache_key(f), {})
-            dep = info.get("dep_local")
-            if dep:
+            if info.get("dep_local"):
                 try:
-                    when = dt.datetime.fromisoformat(dep)
+                    when = dt.datetime.fromisoformat(info["dep_local"])
                 except ValueError:
                     pass
-            if when > now - dt.timedelta(hours=1):
-                out.append({**f, "when": when, "info": info})
+            arrive = self.arrival(when, info)
+            if arrive > now - dt.timedelta(minutes=30):
+                out.append({**f, "when": when, "arrive": arrive, "info": info})
         return sorted(out, key=lambda x: x["when"])
+
+    @staticmethod
+    def arrival(dep: dt.datetime, info: dict) -> dt.datetime:
+        if info.get("arr_sched"):
+            try:
+                return dt.datetime.fromisoformat(info["arr_sched"].replace(" ", "T"))
+            except ValueError:
+                pass
+        if info.get("from_lat") is not None and info.get("to_lat") is not None:
+            km = haversine_km(info["from_lat"], info["from_lon"], info["to_lat"], info["to_lon"])
+            return dep + dt.timedelta(minutes=40 + km / 13)  # ~780 km/h plus taxi and climb
+        return dep + dt.timedelta(hours=3)
 
     @staticmethod
     def cache_key(f: dict) -> str:
         return f"{f.get('flight', '').replace(' ', '').upper()}@{f.get('date', '')}"
+
+    def usage(self) -> dict:
+        u = (self.data or {}).get("_usage", {})
+        month = dt.date.today().strftime("%Y-%m")
+        if u.get("month") != month:
+            u = {"month": month, "units": 0, "lookups": 0}
+        u["budget"] = int(self.cfg().get("adb_budget", 300))
+        return u
 
     def fetch(self):
         p = self.store.dir / self.CACHE
@@ -484,41 +512,72 @@ class Flights(Module):
             cache = json.loads(p.read_text())
         except (OSError, ValueError):
             cache = {}
+        self.data = cache
         now = local_now()
         key = self.store.get_key("aerodatabox")
-        errors = []
+        usage = self.usage()
+        errors, tracking = [], False
         for f in self.upcoming(now):
             ck, num = self.cache_key(f), f.get("flight", "").replace(" ", "").upper()
             info = cache.get(ck, {})
             if not num:
                 continue
-            if "route_at" not in info:  # route once per flight, free
-                try:
+            if "to_lat" not in info and time.time() - info.get("route_at", 0) > 86400:
+                try:  # route, callsign and airport positions, free, once per flight
                     r = http_json(f"https://api.adsbdb.com/v0/callsign/{urllib.parse.quote(num)}")["response"]
                     fr = r.get("flightroute") if isinstance(r, dict) else None
                     if fr:
+                        o, d = fr["origin"], fr["destination"]
                         info.update({
-                            "airline": fr["airline"]["name"],
-                            "from": fr["origin"]["iata_code"], "from_city": fr["origin"]["municipality"],
-                            "to": fr["destination"]["iata_code"], "to_city": fr["destination"]["municipality"],
+                            "airline": fr["airline"]["name"], "callsign": fr.get("callsign_icao") or num,
+                            "from": o["iata_code"], "from_city": o["municipality"], "from_lat": o["latitude"], "from_lon": o["longitude"],
+                            "to": d["iata_code"], "to_city": d["municipality"], "to_lat": d["latitude"], "to_lon": d["longitude"],
                         })
                     info["route_at"] = time.time()
                     time.sleep(1)
                 except Exception as e:
                     errors.append(f"{num} route: {e}")
-            days = (f["when"] - now).total_seconds() / 86400
-            due = 1800 if days < 1 else 86400
-            if key and days <= 7 and time.time() - info.get("adb_at", 0) > due:
+            left = (f["when"] - now).total_seconds()
+            due = (86400 if left > 6 * 3600 else 3600 if left > 5400 else 1800)
+            if (key and -1800 < left <= 3 * 86400 and time.time() - info.get("adb_at", 0) > due
+                    and usage["units"] + self.UNITS_PER_LOOKUP <= usage["budget"]):
                 try:
+                    usage["units"] += self.UNITS_PER_LOOKUP
+                    usage["lookups"] += 1
                     info.update(self.aerodatabox(key, num, f["date"]))
                     info["adb_at"] = time.time()
                 except Exception as e:
                     errors.append(f"{num} details: {e}")
+            # live tracking from 30 minutes before departure until after landing
+            if f["when"] - dt.timedelta(minutes=30) <= now <= f["arrive"] + dt.timedelta(minutes=30):
+                tracking = True
+                info["live"] = self.track(info.get("callsign") or num)
+                info["live_at"] = time.time()
+            else:
+                info.pop("live", None)
             cache[ck] = info
+        cache["_usage"] = {k: usage[k] for k in ("month", "units", "lookups")}
         p.write_text(json.dumps(cache))
         self.data = cache
+        self.interval = 60 if tracking else 600
         if errors:
             raise RuntimeError("; ".join(errors)[:200])
+
+    @staticmethod
+    def track(callsign: str) -> dict | None:
+        """Where the plane is now, from adsb.fi (free). None when it's not seen."""
+        try:
+            d = http_json(f"https://opendata.adsb.fi/api/v2/callsign/{urllib.parse.quote(callsign)}")
+        except Exception:
+            return None
+        ac = (d.get("ac") or [])
+        if not ac or ac[0].get("lat") is None:
+            return None
+        a = ac[0]
+        alt = a.get("alt_baro")
+        return {"lat": a["lat"], "lon": a["lon"], "alt_ft": alt if isinstance(alt, (int, float)) else 0,
+                "on_ground": alt == "ground", "gs_kt": a.get("gs") or 0, "track": a.get("track") or 0,
+                "rate": a.get("baro_rate") or 0, "seen": time.time()}
 
     @staticmethod
     def aerodatabox(key: str, num: str, date: str) -> dict:
@@ -544,37 +603,78 @@ class Flights(Module):
         out = {
             "status": x.get("status", ""), "aircraft": (x.get("aircraft") or {}).get("model", ""),
             "airline": (x.get("airline") or {}).get("name", ""),
-            "from": (dep.get("airport") or {}).get("iata", ""), "to": (arr.get("airport") or {}).get("iata", ""),
-            "from_city": (dep.get("airport") or {}).get("municipalityName", ""),
-            "to_city": (arr.get("airport") or {}).get("municipalityName", ""),
             "terminal": dep.get("terminal", ""), "gate": dep.get("gate", ""),
             "dep_sched": t(dep, "scheduledTime"), "dep_rev": t(dep, "revisedTime"),
-            "arr_sched": t(arr, "scheduledTime"),
+            "arr_sched": t(arr, "revisedTime") or t(arr, "scheduledTime"),
         }
         local = out["dep_rev"] or out["dep_sched"]
         if local:  # "2027-03-06 07:15+00:00" -> ISO
             out["dep_local"] = local.replace(" ", "T")
         return {k: v for k, v in out.items() if v}
 
+    def progress(self, f: dict) -> dict | None:
+        """Live position as distance flown, distance left and time left."""
+        i, live = f["info"], f["info"].get("live")
+        if not live or i.get("to_lat") is None:
+            return None
+        total = haversine_km(i["from_lat"], i["from_lon"], i["to_lat"], i["to_lon"])
+        left = haversine_km(live["lat"], live["lon"], i["to_lat"], i["to_lon"])
+        speed = live["gs_kt"] * 1.852
+        return {"pct": max(0, min(100, round(100 * (1 - left / total)))) if total else 0, "left_km": round(left),
+                "eta_min": round(left / speed * 60) if speed > 150 else None, **live}
+
     def screen(self, f: dict, now: dt.datetime) -> dict:
         i = f["info"]
         frm, to = i.get("from", ""), i.get("to", "")
         route = f"{frm} > {to} " if frm and to else ""
+        num = f.get("flight", "").upper()
+        pr = self.progress(f)
+        if pr and not pr["on_ground"] and pr["alt_ft"] > 500:
+            bar = 20
+            filled = round(bar * pr["pct"] / 100)
+            eta = f"{pr['eta_min'] // 60}h {pr['eta_min'] % 60:02d}m to go" if pr["eta_min"] and pr["eta_min"] >= 60 else (
+                f"{pr['eta_min']} min to go" if pr["eta_min"] else "")
+            return {"mode": "plane", "layout": "standard", "label": f"IN THE AIR {num}", "accent": "#0d47a1",
+                    "headline": ascii_text(eta or f"{pr['left_km']} km to go"), "headline_color": "#ffffff",
+                    "lines": [ascii_text(f"{frm} [{'#' * filled}{'-' * (bar - filled)}] {to} {pr['pct']}%"),
+                              ascii_text(f"{pr['alt_ft']:,} ft  {round(pr['gs_kt'])} kt  {pr['left_km']} km left")],
+                    "line_colors": ["#8fc3ff", "#9a9a9a"]}
         when = f["when"].astimezone()
-        line1 = f"{f.get('flight', '').upper()} {f'{when:%a} {when.day} {when:%b %H:%M}'}"
+        line1 = f"{num} {f'{when:%a} {when.day} {when:%b %H:%M}'}"
         extras = [x for x in (i.get("status"), f"T{i['terminal']}" if i.get("terminal") else "",
                               f"Gate {i['gate']}" if i.get("gate") else "", i.get("aircraft")) if x]
         line2 = " ".join(extras) if extras else (
             f"{i.get('from_city', '')} to {i.get('to_city', '')}" if i.get("to_city") else (f.get("note") or ""))
         left = f["when"] - now
+        head = route + ("boarding soon" if -1800 < left.total_seconds() <= 0 else countdown(left))
+        if now > f["when"] + dt.timedelta(minutes=20):
+            head = route + ("landed" if pr and pr["on_ground"] else "on the way")
         return {"mode": "plane", "layout": "standard", "label": "NEXT FLIGHT", "accent": "#0d47a1",
-                "headline": ascii_text(route + ("now" if left.total_seconds() <= 0 else countdown(left))),
-                "headline_color": "#ffffff",
+                "headline": ascii_text(head), "headline_color": "#ffffff",
                 "lines": [ascii_text(line1), ascii_text(line2)], "line_colors": ["#8fc3ff", "#9a9a9a"]}
 
     def candidates(self, now):
         up = self.upcoming(now)
-        return [{"priority": 0, "key": "flight", "screen": self.screen(up[0], now)}] if up else []
+        if not up:
+            return []
+        f = up[0]
+        # while in the air (and Track me is on) it interrupts the rotation like an alert
+        flying = bool(self.progress(f)) and self.cfg().get("track", True) and f["when"] <= now
+        return [{"priority": 15 if flying else 0, "key": "flight", "screen": self.screen(f, now)}]
+
+    def track_view(self, now: dt.datetime) -> dict | None:
+        """What the family tracking page shows: no settings, no notes, nothing private."""
+        up = self.upcoming(now)
+        if not up:
+            return None
+        f = up[0]
+        i, pr = f["info"], self.progress(f)
+        return {"flight": f.get("flight", "").upper(), "airline": i.get("airline", ""),
+                "from": i.get("from", ""), "from_city": i.get("from_city", ""),
+                "to": i.get("to", ""), "to_city": i.get("to_city", ""),
+                "departs": f["when"].isoformat(), "arrives": f["arrive"].isoformat(), "status": i.get("status", ""),
+                "from_pos": [i.get("from_lat"), i.get("from_lon")], "to_pos": [i.get("to_lat"), i.get("to_lon")],
+                "live": pr, "screen": self.screen(f, now)}
 
 
 # ---- next holidays ---------------------------------------------------------------

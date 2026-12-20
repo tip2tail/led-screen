@@ -123,7 +123,27 @@ city, staycation, ski, camping, other; each has its own icon and colour. Shows
 "N days to go", then "Day 3 of 8" while you're away. "How many to show" puts
 the next few in the idle rotation.
 
-Both have **Show on the display (30 s)**, like the bins.
+Both have **Preview on the display (30 s)**, like the bins.
+
+### AeroDataBox budget
+
+Basic (free) plan: 400 units a month, hard limit; a flight lookup (Tier 2) costs
+2 units. The Pi looks a flight up daily from 3 days before, hourly from 6 hours
+before, every 30 minutes from 90 minutes before until departure: about 12
+lookups, 24 units, per flight. It stops at the budget set in the Next flight
+card (default 300) and shows this month's use there. Route and tracking are free
+and carry on regardless.
+
+### Track me
+
+From 30 minutes before departure until landing, the Pi asks adsb.fi (free, no
+key) every minute where the flight's callsign is (`BAW1441` for BA 1441, from
+adsbdb). While airborne, the display shows "IN THE AIR", time to go, a progress
+bar, height, speed and distance left, interrupting the rotation (switch: Track
+me in the card). `/track` is a phone-friendly read-only tracking page with the
+same information and the sign's current screen. For now it needs the admin
+sign-in; sharing it with family is a separate decision (see the thread).
+Coverage over the open ocean is patchy (volunteer receivers).
 
 ## API keys
 
