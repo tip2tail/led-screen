@@ -15,7 +15,7 @@ any browser by double-clicking it; no server needed.
 After changing anything in `lib/LedScreens`, `emulator/` or `samples/`:
 
 ```powershell
-winget install LLVM.LLVM     # once: clang + wasm-ld (LLVM 15+). Not installed on the Surface yet.
+winget install LLVM.LLVM     # once: clang + wasm-ld (LLVM 15+). Installed on the Surface 20 Dec 2026 (C:\Program Files\LLVM\bin; open a new terminal so it's on PATH).
 python emulator\build.py
 ```
 

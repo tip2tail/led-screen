@@ -40,7 +40,10 @@ function binRow(b = { name: '', color: '#2e7d32', first: '', every_days: 14 }) {
     '<td><button type="button" class="quiet b-del">Remove</button></td>';
   tr.querySelector('.b-name').value = b.name; tr.querySelector('.b-color').value = b.color;
   tr.querySelector('.b-first').value = b.first; tr.querySelector('.b-every').value = b.every_days;
-  tr.querySelector('.b-del').onclick = () => tr.remove();
+  tr.querySelector('.b-del').onclick = () => {
+    // a removal is an unsaved edit too: stop the 2-second refresh putting it back
+    editing = true; tr.remove(); flash($('#modules-form'), 'Removed: press Save to keep it');
+  };
   $('#bins').append(tr);
 }
 function readBins() {
