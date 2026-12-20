@@ -1,0 +1,31 @@
+[Unit]
+Description=LED display data server (feed, admin, live viewer)
+After=network-online.target pihole-FTL.service
+Wants=network-online.target
+
+[Service]
+User=leddisplay
+Group=leddisplay
+Environment=LED_DATA_DIR=/var/lib/led-display
+Environment=PYTHONUNBUFFERED=1
+WorkingDirectory=/opt/led-display
+# cloudflared on this Pi is the reverse proxy for screen.markyoung.my (docs/cloudflare-tunnel.md)
+ExecStart=/usr/bin/python3 -m ledserver serve --host 0.0.0.0 --port 8000 --trust-proxy 127.0.0.1/32 --trust-proxy ::1/128
+Restart=always
+RestartSec=5
+# Keep it well away from Pi-hole and the rest of the system
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+ReadWritePaths=/var/lib/led-display
+MemoryMax=150M
+CPUQuota=50%
+
+[Install]
+WantedBy=multi-user.target

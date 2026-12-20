@@ -1,0 +1,10 @@
+{
+  "mode": "f1",
+  "layout": "standard",
+  "label": "F1  RACE WEEKEND",
+  "accent": "#e10600",
+  "headline": "QUALI IN 02:14:07",
+  "headline_color": "#ffffff",
+  "lines": ["Australian GP  Albert Park  Sat 06:00", "FP3 result: NOR  VER  LEC  PIA  RUS  HAM"],
+  "line_colors": ["#ffb000", "#9a9a9a"]
+}

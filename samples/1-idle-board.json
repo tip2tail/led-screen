@@ -1,0 +1,21 @@
+{
+  "mode": "idle",
+  "layout": "split",
+  "label": "FAULDHOUSE",
+  "accent": "#1c3f8f",
+  "left": {
+    "title": "F1  AUSTRALIAN GP",
+    "big": "78d 14h",
+    "sub": ["FP1 Fri 6 Mar 01:30", "Season opener"],
+    "title_color": "#e10600",
+    "sub_color": "#a0a0a0"
+  },
+  "right": {
+    "title": "TRAINS FROM FLD",
+    "big": "18:42",
+    "sub": ["Glasgow Cen  18:42", "Edinburgh    18:55"],
+    "title_color": "#ffb000",
+    "big_color": "#ffffff",
+    "sub_color": "#ffb000"
+  }
+}

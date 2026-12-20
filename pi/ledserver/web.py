@@ -1,0 +1,476 @@
+"""HTTP server: the board's feed, the admin API and the admin page.
+
+Routes
+  GET  /screen                  board feed (device token)          LAN only
+  GET  /device/firmware.bin     OTA image (device token)           LAN only
+  GET  /healthz                 "ok" (no details, for monitoring)
+  GET  /, /static/*             admin page and live viewer
+  POST /api/login, /api/logout
+  GET  /api/state               everything the admin page shows (session)
+  PUT  /api/settings            (session)
+  POST /api/messages, DELETE /api/messages/<id>          (session)
+  POST /api/firmware?version=X  raw firmware.bin body    (session)
+
+Security (see docs/remote-access.md):
+  - Admin: scrypt-hashed password, random server-side session, HttpOnly +
+    SameSite=Strict cookie (Secure when served over HTTPS), login throttling,
+    and every write needs the X-LED header (cross-site pages can't send it).
+  - Board: per-install device token, and only from private (LAN) addresses.
+  - Strict CSP and no-frame headers on every response.
+"""
+from __future__ import annotations
+
+import hmac
+import ipaddress
+import json
+import mimetypes
+import re
+import secrets
+import threading
+import time
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from . import __version__
+from .access import AccessVerifier
+from . import eventlog
+from .eventlog import event
+
+STATIC = Path(__file__).parent / "static"
+SESSION_DAYS = 7
+MAX_FIRMWARE = 8 * 1024 * 1024
+LOGIN_WINDOW, LOGIN_MAX = 15 * 60, 8  # 8 failures per IP per 15 minutes
+
+SECURITY_HEADERS = {
+    "Content-Security-Policy": (
+        "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; "
+        "img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; "
+        "base-uri 'none'; form-action 'self'"),
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+    "Cross-Origin-Opener-Policy": "same-origin",
+}
+
+
+class App:
+    def __init__(self, store, scheduler, registry, trust_proxy: list[str]):
+        self.store = store
+        self.scheduler = scheduler
+        self.registry = registry
+        self.sessions: dict[str, float] = {}   # token -> expiry
+        self.failures: dict[str, list[float]] = {}
+        self.trust_proxy = [ipaddress.ip_network(n) for n in trust_proxy]
+        self._access: AccessVerifier | None = None
+        self.board_online = False
+        self.last_presence_log = 0.0
+        self.seen_users: dict[str, float] = {}  # Access user -> last sign-in logged
+        threading.Thread(target=self._watch_board, daemon=True).start()
+
+    def _watch_board(self) -> None:
+        while True:
+            time.sleep(10)
+            seen = self.store.device.get("last_seen", 0)
+            if self.board_online and time.time() - seen > 30:
+                self.board_online = False
+                event("board", "Board offline (no poll for 30 s)", "warn")
+
+    def board_polled(self, new: dict) -> None:
+        old = self.store.device
+        if not self.board_online:
+            self.board_online = True
+            gap = time.time() - old["last_seen"] if old else 0
+            event("board", f"Board online at {new['ip']}, firmware {new['fw'] or '?'}"
+                  + (f" (after {int(gap // 60)} min away)" if gap > 60 else ""))
+        if not old:
+            return
+        if old.get("fw") and new["fw"] and new["fw"] != old["fw"]:
+            event("board", f"Firmware changed {old['fw']} -> {new['fw']}")
+        try:
+            if int(new["uptime"] or 0) < int(old.get("uptime") or 0):
+                event("board", "Board restarted", "warn")
+        except ValueError:
+            pass
+        if new["ota"] and new["ota"] != old.get("ota"):
+            event("board", f"Update: {new['ota']}", "warn" if "fail" in new["ota"].lower() else "info")
+        if new["presence"] and time.time() - self.last_presence_log > 600:
+            self.last_presence_log = time.time()
+            event("board", "Presence sensor: someone there")
+
+    def access(self) -> AccessVerifier | None:
+        # Cloudflare Access settings live in auth.json (sudo led-display set-access)
+        team, aud = self.store.access_config()
+        if not (team and aud):
+            return None
+        if not self._access or (self._access.team, self._access.aud) != (team.lower(), aud):
+            self._access = AccessVerifier(team, aud)
+        return self._access
+
+
+SECRET_KEYS = ("token", "password")
+
+
+def changed_keys(a, b, prefix="") -> list[str]:
+    # names of changed settings, e.g. night.start; values only where harmless
+    out = []
+    for k in sorted(set(a) | set(b)) if isinstance(a, dict) and isinstance(b, dict) else []:
+        x, y, name = a.get(k), b.get(k), f"{prefix}{k}"
+        if isinstance(x, dict) and isinstance(y, dict):
+            out += changed_keys(x, y, name + ".")
+        elif x != y:
+            if isinstance(y, (list, dict)) or any(s in k for s in SECRET_KEYS):
+                out.append(name)
+            else:
+                out.append(f"{name} {x} -> {y}")
+    return out
+
+
+def make_handler(app: App):
+    class Handler(BaseHTTPRequestHandler):
+        server_version = "led-display"
+        sys_version = ""
+
+        # ---- plumbing ---------------------------------------------------------
+        def log_message(self, fmt, *args):  # quieter: skip the board's polls
+            if not self.path.startswith("/screen"):
+                super().log_message(fmt, *args)
+
+        def peer(self) -> ipaddress._BaseAddress:
+            return ipaddress.ip_address(self.client_address[0].split("%")[0])
+
+        def from_trusted_proxy(self) -> bool:
+            p = self.peer()
+            return any(p in n for n in app.trust_proxy)
+
+        def client_ip(self) -> str:
+            if self.from_trusted_proxy():
+                fwd = self.headers.get("X-Forwarded-For", "")
+                if fwd:
+                    return fwd.split(",")[0].strip()
+            return str(self.peer())
+
+        def is_https(self) -> bool:
+            return self.from_trusted_proxy() and self.headers.get("X-Forwarded-Proto", "") == "https"
+
+        def is_lan(self) -> bool:
+            if self.from_trusted_proxy() and self.headers.get("X-Forwarded-For"):
+                return False  # came in through the reverse proxy: treat as internet
+            p = self.peer()
+            if isinstance(p, ipaddress.IPv6Address) and p.ipv4_mapped:
+                p = p.ipv4_mapped
+            return p.is_private or p.is_loopback
+
+        def send(self, code: int, body: bytes | str | dict | list = b"", ctype: str | None = None,
+                 headers: dict | None = None):
+            if isinstance(body, (dict, list)):
+                body, ctype = json.dumps(body).encode(), "application/json"
+            elif isinstance(body, str):
+                body = body.encode()
+            self.send_response(code)
+            for k, v in SECURITY_HEADERS.items():
+                self.send_header(k, v)
+            if self.is_https():
+                self.send_header("Strict-Transport-Security", "max-age=31536000")
+            self.send_header("Cache-Control", "no-store")
+            if ctype:
+                self.send_header("Content-Type", ctype)
+            for k, v in (headers or {}).items():
+                self.send_header(k, v)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            if self.command != "HEAD":
+                self.wfile.write(body)
+
+        def body(self, limit: int = 64 * 1024) -> bytes:
+            n = int(self.headers.get("Content-Length") or 0)
+            if n > limit:
+                raise ValueError("too large")
+            return self.rfile.read(n) if n else b""
+
+        def json_body(self) -> dict:
+            if not self.headers.get("Content-Type", "").startswith("application/json"):
+                raise ValueError("expected JSON")
+            return json.loads(self.body() or b"{}")
+
+        # ---- auth -------------------------------------------------------------
+        def session_token(self) -> str | None:
+            for part in self.headers.get("Cookie", "").split(";"):
+                k, _, v = part.strip().partition("=")
+                if k == "led_session":
+                    return v
+            return None
+
+        def via_proxy(self) -> bool:
+            return self.from_trusted_proxy() and bool(self.headers.get("X-Forwarded-For"))
+
+        def access_user(self) -> str | None:
+            # Through the tunnel with Cloudflare Access set up: Access is the login.
+            acc = app.access()
+            if not (acc and self.via_proxy()):
+                return None
+            claims = acc.verify(self.headers.get("Cf-Access-Jwt-Assertion", ""))
+            return (claims.get("email") or "Cloudflare Access user") if claims else None
+
+        def who(self) -> str:
+            u = self.access_user() if (app.access() and self.via_proxy()) else None
+            return f"{u} via Cloudflare" if u else f"password, {self.client_ip()}"
+
+        def logged_in(self) -> bool:
+            if app.access() and self.via_proxy():
+                # Remote requests must carry a valid Access token; no password fallback.
+                u = self.access_user()
+                if u and time.time() - app.seen_users.get(u, 0) > 12 * 3600:
+                    event("activity", "Signed in", who=f"{u} via Cloudflare, {self.client_ip()}")
+                app.seen_users[u or ""] = time.time()
+                return u is not None
+            t = self.session_token()
+            exp = app.sessions.get(t or "")
+            if exp and exp > time.time():
+                return True
+            if t:
+                app.sessions.pop(t, None)
+            return False
+
+        def device_ok(self) -> bool:
+            if not self.is_lan():
+                return False
+            tok = ""
+            auth = self.headers.get("Authorization", "")
+            if auth.startswith("Bearer "):
+                tok = auth[7:]
+            else:
+                q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+                tok = q.get("token", [""])[0]
+            return bool(tok) and hmac.compare_digest(tok, app.store.device_token())
+
+        def cookie(self, value: str, max_age: int) -> str:
+            c = f"led_session={value}; Path=/; HttpOnly; SameSite=Strict; Max-Age={max_age}"
+            return c + ("; Secure" if self.is_https() else "")
+
+        def throttled(self) -> bool:
+            ip, now = self.client_ip(), time.time()
+            recent = [t for t in app.failures.get(ip, []) if now - t < LOGIN_WINDOW]
+            app.failures[ip] = recent
+            return len(recent) >= LOGIN_MAX
+
+        # ---- routes -------------------------------------------------------------
+        def via_proxy_plain_http(self) -> bool:
+            # Through the tunnel over plain http: send them to https before any
+            # password or cookie can cross the internet unencrypted.
+            if (self.from_trusted_proxy() and self.headers.get("X-Forwarded-For")
+                    and self.headers.get("X-Forwarded-Proto", "https") != "https"):
+                host = self.headers.get("Host", "")
+                if not re.fullmatch(r"[A-Za-z0-9.-]+(:\d+)?", host):
+                    self.send(400, {"error": "bad host"})
+                    return True
+                self.send(301, b"", headers={"Location": f"https://{host}{self.path}"})
+                return True
+            return False
+
+        def parse_request(self) -> bool:
+            if not super().parse_request():
+                return False
+            return not self.via_proxy_plain_http()
+
+        def do_HEAD(self):
+            self.do_GET()
+
+        def do_GET(self):
+            path = urllib.parse.urlsplit(self.path).path
+            if path == "/screen":
+                return self.device_screen()
+            if path == "/device/firmware.bin":
+                return self.device_firmware()
+            if path == "/healthz":
+                return self.send(200, "ok", "text/plain")
+            if path == "/":
+                return self.static("index.html")
+            if path.startswith("/static/"):
+                return self.static(path[len("/static/"):])
+            if path == "/api/state":
+                if not self.logged_in():
+                    if app.access() and self.via_proxy():
+                        return self.send(401, {"error": "Cloudflare Access sign-in missing or expired. Reload the page.", "access": True})
+                    return self.send(401, {"error": "login", "setup": not app.store.has_password()})
+                return self.send(200, self.state())
+            if path == "/api/logs":
+                if not self.logged_in():
+                    return self.send(401, {"error": "login"})
+                q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+                kind = q.get("kind", ["server"])[0]
+                if kind not in eventlog.KEEP_DAYS:
+                    return self.send(400, {"error": "kind"})
+                return self.send(200, {"kind": kind, "keep_days": eventlog.KEEP_DAYS[kind],
+                                       "events": eventlog.log.get(kind, q.get("level", ["info"])[0]) if eventlog.log else []})
+            self.send(404, {"error": "not found"})
+
+        def do_POST(self):
+            path = urllib.parse.urlsplit(self.path).path
+            if path == "/api/login":
+                return self.login()
+            if not self.write_allowed():
+                return
+            if path == "/api/logout":
+                event("activity", "Logged out", who=self.who())
+                app.seen_users.pop(self.access_user() or "", None)
+                app.sessions.pop(self.session_token() or "", None)
+                return self.send(200, {"ok": True}, headers={"Set-Cookie": self.cookie("", 0)})
+            if path == "/api/messages":
+                return self.add_message()
+            if path == "/api/firmware":
+                return self.upload_firmware()
+            self.send(404, {"error": "not found"})
+
+        def do_PUT(self):
+            if not self.write_allowed():
+                return
+            if urllib.parse.urlsplit(self.path).path == "/api/settings":
+                try:
+                    new = self.json_body()
+                except ValueError as e:
+                    return self.send(400, {"error": str(e)})
+                before = app.store.get_settings()
+                settings = app.store.update_settings(new)
+                changed = changed_keys(before, settings)
+                if changed:
+                    event("activity", "Settings changed: " + ", ".join(changed), who=self.who())
+                for m in app.registry.values():
+                    m.refresh_soon()
+                return self.send(200, settings)
+            self.send(404, {"error": "not found"})
+
+        def do_DELETE(self):
+            if not self.write_allowed():
+                return
+            m = re.fullmatch(r"/api/messages/([0-9a-f]{8})", urllib.parse.urlsplit(self.path).path)
+            if m:
+                app.store.delete_message(m.group(1))
+                event("activity", "Message removed", who=self.who())
+                return self.send(200, {"ok": True})
+            self.send(404, {"error": "not found"})
+
+        def write_allowed(self) -> bool:
+            # The custom header can't be sent cross-site without a CORS preflight,
+            # which we never approve: a cheap, solid CSRF guard on top of SameSite.
+            if self.headers.get("X-LED") != "1":
+                self.send(403, {"error": "missing X-LED header"})
+                return False
+            if not self.logged_in():
+                self.send(401, {"error": "login"})
+                return False
+            return True
+
+        # ---- handlers -------------------------------------------------------------
+        def device_screen(self):
+            if not self.device_ok():
+                return self.send(403, {"error": "device token required"})
+            h = self.headers
+            presence = h.get("X-Device-Presence") == "1"
+            if presence:
+                app.store.last_presence = time.time()
+            dev = {
+                "ip": str(self.peer()), "last_seen": time.time(),
+                "fw": h.get("X-Device-Fw", ""), "rssi": h.get("X-Device-Rssi", ""),
+                "uptime": h.get("X-Device-Uptime", ""), "heap": h.get("X-Device-Heap", ""),
+                "presence_sensor": h.get("X-Device-Presence", "") != "",
+                "presence": presence, "last_presence": app.store.last_presence,
+                "ota": h.get("X-Device-Ota", ""),
+            }
+            app.board_polled(dev)
+            app.store.device = dev
+            self.send(200, app.scheduler.current())
+
+        def device_firmware(self):
+            if not self.device_ok():
+                return self.send(403, {"error": "device token required"})
+            p = app.store.firmware_path()
+            if not p.exists():
+                return self.send(404, {"error": "no firmware"})
+            self.send(200, p.read_bytes(), "application/octet-stream")
+
+        def static(self, name: str):
+            p = (STATIC / name).resolve()
+            if STATIC.resolve() not in p.parents or not p.is_file():
+                return self.send(404, {"error": "not found"})
+            ctype = {".js": "text/javascript", ".wasm": "application/wasm", ".css": "text/css",
+                     ".html": "text/html; charset=utf-8"}.get(p.suffix) or mimetypes.guess_type(p.name)[0]
+            self.send(200, p.read_bytes(), ctype)
+
+        def login(self):
+            if self.headers.get("X-LED") != "1":
+                return self.send(403, {"error": "missing X-LED header"})
+            if app.access() and self.via_proxy():
+                return self.send(403, {"error": "Through screen.markyoung.my, Cloudflare Access is the login."})
+            if self.throttled():
+                event("activity", "Sign-in blocked: too many wrong passwords", "warn", who=self.client_ip())
+                return self.send(429, {"error": "Too many attempts. Try again in 15 minutes."})
+            try:
+                pw = str(self.json_body().get("password", ""))
+            except ValueError as e:
+                return self.send(400, {"error": str(e)})
+            if not app.store.has_password():
+                return self.send(403, {"error": "No password set. On the Pi run: led-display set-password"})
+            if not app.store.check_password(pw):
+                app.failures.setdefault(self.client_ip(), []).append(time.time())
+                event("activity", "Wrong password", "warn", who=self.client_ip())
+                time.sleep(1)
+                return self.send(401, {"error": "Wrong password"})
+            tok = secrets.token_urlsafe(32)
+            app.sessions[tok] = time.time() + SESSION_DAYS * 86400
+            event("activity", "Signed in", who=f"password, {self.client_ip()}")
+            self.send(200, {"ok": True}, headers={"Set-Cookie": self.cookie(tok, SESSION_DAYS * 86400)})
+
+        def add_message(self):
+            try:
+                b = self.json_body()
+                text = str(b["text"]).strip()[:95]
+                if not text:
+                    raise ValueError("empty message")
+                color = str(b.get("color") or "#ffffff")
+                if not re.fullmatch(r"#?[0-9a-fA-F]{3}([0-9a-fA-F]{3})?", color):
+                    raise ValueError("bad colour")
+                m = app.store.add_message(text, color, float(b.get("minutes", 10)), bool(b.get("alert")))
+            except (KeyError, ValueError, TypeError) as e:
+                return self.send(400, {"error": str(e)})
+            event("activity", f"Message sent: {text}" + (" (alert)" if m["alert"] else ""), who=self.who())
+            self.send(200, m)
+
+        def upload_firmware(self):
+            q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+            version = q.get("version", [""])[0].strip()
+            if not re.fullmatch(r"[0-9A-Za-z._-]{1,32}", version):
+                return self.send(400, {"error": "version: letters, digits, dots, dashes (max 32)"})
+            try:
+                data = self.body(MAX_FIRMWARE)
+            except ValueError:
+                return self.send(413, {"error": "firmware too large"})
+            if len(data) < 1024 or data[0] != 0xE9:
+                return self.send(400, {"error": "not an ESP32 firmware image (.pio/build/esp32s3/firmware.bin)"})
+            event("activity", f"Firmware {version} uploaded ({len(data) // 1024} KB)", who=self.who())
+            self.send(200, app.store.save_firmware(version, data))
+
+        def state(self) -> dict:
+            feed = app.scheduler.current()
+            cur = app.store.current
+            return {
+                "server": {"version": __version__, "uptime": time.time() - app.store.started},
+                "auth": {"method": "access", "user": self.access_user()} if (app.access() and self.via_proxy())
+                        else {"method": "password"},
+                "feed": feed, "key": cur.get("key"), "night": cur.get("night"),
+                "settings": app.store.get_settings(),
+                "messages": app.store.active_messages(),
+                "device": app.store.device,
+                "modules": app.store.module_status,
+                "firmware": app.store.firmware_meta(),
+                "now": time.time(),
+            }
+
+    return Handler
+
+
+def serve(app: App, host: str, port: int):
+    httpd = ThreadingHTTPServer((host, port), make_handler(app))
+    httpd.daemon_threads = True
+    print(f"led-display listening on http://{host}:{port}/", flush=True)
+    httpd.serve_forever()

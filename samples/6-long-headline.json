@@ -1,0 +1,11 @@
+{
+  "mode": "plane",
+  "layout": "standard",
+  "label": "PLANE OVERHEAD",
+  "accent": "#0b6e4f",
+  "heading": 270,
+  "headline": "EZY6943 Edinburgh to Palma de Mallorca",
+  "headline_color": "#ffffff",
+  "lines": ["A320  11,200 ft  climbing  2.8 km S  398 kt", "easyJet  long headlines scroll, short ones hold still, like this line which is also too long"],
+  "line_colors": ["#ffb000", "#9a9a9a"]
+}

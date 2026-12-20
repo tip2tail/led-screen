@@ -1,0 +1,6 @@
+#!/bin/sh
+# Admin commands for the LED display server, run as its own user.
+#   sudo led-display set-password | device-token | new-device-token
+# (installed to /usr/local/bin by install.sh)
+cd /opt/led-display || exit 1
+exec sudo -u leddisplay env LED_DATA_DIR=/var/lib/led-display /usr/bin/python3 -m ledserver "$@"

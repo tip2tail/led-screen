@@ -1,0 +1,7 @@
+{
+  "name": "LedScreens",
+  "version": "0.1.0",
+  "description": "Shared 256x64 screen drawing code for the F1 / planes / trains LED display. Compiles for the ESP32 firmware and for the browser emulator (WebAssembly).",
+  "frameworks": "*",
+  "platforms": "*"
+}

@@ -1,0 +1,174 @@
+#include "Renderer.h"
+#include "Font5x7.h"
+#include "Text.h"
+
+namespace led {
+
+// ---------------------------------------------------------------- primitives
+
+void fillRect(Canvas& c, int16_t x, int16_t y, int16_t w, int16_t h, Rgb col) {
+  for (int16_t j = y; j < y + h; j++)
+    for (int16_t i = x; i < x + w; i++)
+      if (i >= 0 && i < kWidth && j >= 0 && j < kHeight) c.setPixel(i, j, col.r, col.g, col.b);
+}
+
+int16_t textWidth(const char* s, uint8_t scale) {
+  int n = txt::len(s);
+  return n ? int16_t(n * 6 * scale - scale) : 0;
+}
+
+void drawText(Canvas& c, int16_t x, int16_t y, const char* s, uint8_t scale, Rgb col,
+              int16_t clipX0, int16_t clipX1) {
+  if (!s) return;
+  for (; *s; s++, x += 6 * scale) {
+    if (x > clipX1) break;
+    if (x + 5 * scale < clipX0) continue;
+    unsigned char ch = (unsigned char)*s;
+    if (ch < 0x20 || ch > 0x7E) ch = '?';
+    const uint8_t* g = kFont5x7[ch - 0x20];
+    for (int16_t cx = 0; cx < 5; cx++) {
+      uint8_t bits = g[cx];
+      for (int16_t cy = 0; cy < 8; cy++) {
+        if (!(bits & (1 << cy))) continue;
+        for (int16_t sy = 0; sy < scale; sy++)
+          for (int16_t sx = 0; sx < scale; sx++) {
+            int16_t px = x + cx * scale + sx, py = y + cy * scale + sy;
+            if (px >= clipX0 && px <= clipX1 && px >= 0 && px < kWidth && py >= 0 && py < kHeight)
+              c.setPixel(px, py, col.r, col.g, col.b);
+          }
+      }
+    }
+  }
+}
+
+// 7x7 icons, '#' = lit.
+static const char* const kIconPlane[7] = {"...#...", "...##..", "#..###.", "#######",
+                                          "#..###.", "...##..", "...#..."};
+static const char* const kIconTrain[7] = {".#####.", "#.#.#.#", "#######", "#######",
+                                          "#.###.#", ".#####.", "#.....#"};
+static const char* const kIconFlag[7] = {"#.#.#.#", "##.#.#.", "#.#.#.#", "##.#.#.",
+                                         "#......", "#......", "#......"};
+static const char* const kIconClock[7] = {"..###..", ".#.#.#.", "#..#..#", "#..##.#",
+                                          "#.....#", ".#...#.", "..###.."};
+static const char* const kArrowN[7] = {"...#...", "..###..", ".#.#.#.", "#..#..#",
+                                       "...#...", "...#...", "...#..."};
+static const char* const kArrowNE[7] = {"..#####", ".....##", "....#.#", "...#..#",
+                                        "..#....", ".#.....", "#......"};
+
+// rot = number of quarter turns clockwise
+static void drawIcon(Canvas& c, int16_t x, int16_t y, const char* const* rows, Rgb col, int rot = 0) {
+  for (int16_t r = 0; r < 7; r++)
+    for (int16_t q = 0; q < 7; q++) {
+      if (rows[r][q] != '#') continue;
+      int16_t px = q, py = r;
+      for (int i = 0; i < rot; i++) {
+        int16_t t = px;
+        px = 6 - py;
+        py = t;
+      }
+      c.setPixel(x + px, y + py, col.r, col.g, col.b);
+    }
+}
+
+static void drawHeadingArrow(Canvas& c, int16_t x, int16_t y, int16_t deg, Rgb col) {
+  int sector = ((deg % 360 + 360 + 22) % 360) / 45;  // 0 = N, 1 = NE, ...
+  drawIcon(c, x, y, (sector & 1) ? kArrowNE : kArrowN, col, sector / 2);
+}
+
+// Draws text that holds still if it fits between x0 and x1, otherwise
+// pauses, then scrolls left as a seamless loop.
+static void drawScrolling(Canvas& c, int16_t x0, int16_t x1, int16_t y, const char* s, uint8_t scale,
+                          Rgb col, uint32_t t, uint16_t speed, uint16_t holdMs) {
+  int16_t w = textWidth(s, scale);
+  if (w <= x1 - x0 + 1) {
+    drawText(c, x0, y, s, scale, col, x0, x1);
+    return;
+  }
+  int32_t gap = 24 * scale;
+  int32_t loop = w + gap;
+  uint32_t scrollMs = uint32_t(loop) * 1000u / speed;
+  uint32_t phase = t % (holdMs + scrollMs);
+  int32_t off = phase < holdMs ? 0 : int32_t((phase - holdMs) * speed / 1000u);
+  drawText(c, int16_t(x0 - off), y, s, scale, col, x0, x1);
+  drawText(c, int16_t(x0 - off + loop), y, s, scale, col, x0, x1);
+}
+
+// ---------------------------------------------------------------- screens
+
+static const Rgb kWhite = {255, 255, 255};
+static const Rgb kDivider = {35, 35, 35};
+
+static void drawStatusBar(Canvas& c, const ScreenData& d) {
+  fillRect(c, 0, 0, kWidth, 9, d.accent);
+  int16_t x = 2;
+  const char* const* icon = nullptr;
+  switch (d.mode) {
+    case Mode::F1: icon = kIconFlag; break;
+    case Mode::Plane: icon = kIconPlane; break;
+    case Mode::Train: icon = kIconTrain; break;
+    case Mode::Idle: icon = kIconClock; break;
+  }
+  if (icon) {
+    drawIcon(c, x, 1, icon, kWhite);
+    x += 10;
+  }
+  int16_t clockW = textWidth(d.clock, 1);
+  int16_t clockX = kWidth - 2 - clockW;
+  drawText(c, x, 1, d.label, 1, kWhite, 0, clockX - 4);
+  x += textWidth(d.label, 1) + 5;
+  if (d.heading >= 0 && x + 7 < clockX - 4) drawHeadingArrow(c, x, 1, d.heading, kWhite);
+  drawText(c, clockX, 1, d.clock, 1, kWhite);
+}
+
+void Renderer::render(Canvas& c, const ScreenData& d, uint32_t nowMs) {
+  if (d.generation != lastGen_) {
+    lastGen_ = d.generation;
+    startMs_ = nowMs;
+  }
+  uint32_t t = nowMs - startMs_;
+  const uint16_t sp = scrollSpeed, hold = scrollHoldMs;
+
+  c.clear();
+  drawStatusBar(c, d);
+
+  switch (d.layout) {
+    case Layout::Standard: {
+      drawScrolling(c, 2, kWidth - 3, 19, d.headline, 2, d.headlineColor, t, sp, hold);
+      fillRect(c, 2, 42, kWidth - 4, 1, kDivider);
+      drawScrolling(c, 2, kWidth - 3, 46, d.lines[0], 1, d.lineColor[0], t, sp, hold);
+      drawScrolling(c, 2, kWidth - 3, 56, d.lines[1], 1, d.lineColor[1], t, sp, hold);
+      break;
+    }
+    case Layout::Split: {
+      // The divider sits on the seam between the two physical panels.
+      fillRect(c, 127, 12, 2, 50, kDivider);
+      const Half* halves[2] = {&d.left, &d.right};
+      for (int i = 0; i < 2; i++) {
+        const Half& h = *halves[i];
+        int16_t x0 = i == 0 ? 2 : 131, x1 = i == 0 ? 124 : kWidth - 3;
+        drawScrolling(c, x0, x1, 12, h.title, 1, h.titleColor, t, sp, hold);
+        drawScrolling(c, x0, x1, 22, h.big, 2, h.bigColor, t, sp, hold);
+        drawScrolling(c, x0, x1, 42, h.sub[0], 1, h.subColor, t, sp, hold);
+        drawScrolling(c, x0, x1, 52, h.sub[1], 1, h.subColor, t, sp, hold);
+      }
+      break;
+    }
+    case Layout::Grid: {
+      // Running order: two columns of three, P1-P3 left, P4-P6 right.
+      fillRect(c, 127, 12, 2, 50, kDivider);
+      for (int i = 0; i < d.gridCount && i < 6; i++) {
+        const GridCell& g = d.grid[i];
+        int16_t x0 = i < 3 ? 0 : 131;
+        int16_t y = int16_t(12 + (i % 3) * 18);
+        int16_t x1 = i < 3 ? 124 : kWidth - 2;
+        fillRect(c, x0, y, 3, 14, g.color);
+        int16_t ew = textWidth(g.extra, 1);
+        drawText(c, x0 + 6, y, g.text, 2, g.color, x0 + 6, x1 - ew - 3);
+        drawText(c, x1 - ew + 1, y + 7, g.extra, 1, {170, 170, 170}, x0, x1);
+      }
+      break;
+    }
+  }
+}
+
+}  // namespace led

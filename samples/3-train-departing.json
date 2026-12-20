@@ -1,0 +1,10 @@
+{
+  "mode": "train",
+  "layout": "standard",
+  "label": "SCOTRAIL  FAULDHOUSE",
+  "accent": "#003b8e",
+  "headline": "Glasgow Cen 2 min",
+  "headline_color": "#ffb000",
+  "lines": ["18:42  Platform 1  On time  3 coaches", "Then: Edinburgh 18:55, Glasgow Cen 20:42"],
+  "line_colors": ["#ffffff", "#9a9a9a"]
+}

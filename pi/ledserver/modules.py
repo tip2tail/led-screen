@@ -1,0 +1,448 @@
+"""Data modules. Each one fetches on its own thread and offers candidate screens.
+
+A candidate is {"priority": int, "key": str, "screen": {...feed JSON...}}.
+Priority 0 joins the idle rotation; anything higher interrupts it, highest
+first (see scheduler.py). Screen fields are documented in docs/feed-format.md.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import json
+import math
+import threading
+import time
+import unicodedata
+import urllib.error
+import urllib.parse
+import urllib.request
+
+UA = "led-display/0.1 (personal home LED sign)"
+
+# Priorities (higher interrupts lower)
+P_F1_ALERT = 90
+P_F1_LIVE = 85
+P_PLANE = 80
+P_TRAIN = 70
+
+
+def ascii_text(s: str) -> str:
+    """The panel font is ASCII only: strip accents, drop anything else."""
+    s = unicodedata.normalize("NFKD", str(s))
+    return s.encode("ascii", "ignore").decode()
+
+
+class RateLimited(Exception):
+    def __init__(self, url: str, retry_after: float):
+        super().__init__(f"rate limited by {urllib.parse.urlsplit(url).netloc}, retrying in {int(retry_after)} s")
+        self.retry_after = retry_after
+
+
+def http_json(url: str, timeout: float = 10):
+    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.loads(r.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        if e.code == 429:
+            try:
+                wait = float(e.headers.get("Retry-After", ""))
+            except ValueError:
+                wait = 0
+            raise RateLimited(url, max(wait, 60)) from None
+        raise
+
+
+def local_now() -> dt.datetime:
+    return dt.datetime.now().astimezone()
+
+
+def countdown(delta: dt.timedelta) -> str:
+    s = max(0, int(delta.total_seconds()))
+    d, s = divmod(s, 86400)
+    h, s = divmod(s, 3600)
+    m = s // 60
+    if d:
+        return f"{d}d {h}h"
+    if h:
+        return f"{h}h {m:02d}m"
+    return f"{m} min"
+
+
+COMPASS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
+
+
+def compass(deg: float) -> str:
+    return COMPASS[int((deg % 360) / 45 + 0.5) % 8]
+
+
+class Module:
+    name = "module"
+    interval = 60.0  # seconds between fetches
+    min_gap = 0.0    # a settings save can't make it fetch more often than this
+    retry_max = 1800.0  # longest wait between retries after errors
+
+    def __init__(self, store, registry: dict):
+        self.store = store
+        self.registry = registry
+        self.data = None
+        self._wake = threading.Event()
+        self.last_fetch = 0.0
+        self.failures = 0
+
+    def cfg(self) -> dict:
+        return self.store.get_settings()["modules"].get(self.name, {})
+
+    def enabled(self) -> bool:
+        return bool(self.cfg().get("enabled"))
+
+    def fetch(self) -> None:  # override
+        pass
+
+    def candidates(self, now: dt.datetime) -> list[dict]:  # override
+        return []
+
+    def refresh_soon(self) -> None:
+        if time.time() - self.last_fetch >= self.min_gap:
+            self._wake.set()
+
+    def run(self) -> None:
+        while True:
+            wait = self.interval
+            if self.enabled():
+                self.last_fetch = time.time()
+                try:
+                    self.fetch()
+                    self.failures = 0
+                    self.store.set_module_status(self.name, True)
+                except Exception as e:  # keep the thread alive whatever happens
+                    # Back off: 1, 2, 4... minutes (or what the server asked for), capped,
+                    # and never later than the normal interval. Old data keeps showing.
+                    self.failures += 1
+                    wait = min(60 * 2 ** (self.failures - 1), self.retry_max, self.interval)
+                    if isinstance(e, RateLimited):
+                        wait = max(wait, e.retry_after)
+                        msg = str(e)
+                    else:
+                        msg = f"{type(e).__name__}: {e}"
+                    self.store.set_module_status(self.name, False, msg)
+            self._wake.wait(wait)
+            self._wake.clear()
+
+
+# ---- weather (Open-Meteo, free, no key) --------------------------------------
+WMO = {
+    0: "Clear", 1: "Mostly clear", 2: "Partly cloudy", 3: "Overcast", 45: "Fog", 48: "Fog",
+    51: "Drizzle", 53: "Drizzle", 55: "Drizzle", 56: "Freezing drizzle", 57: "Freezing drizzle",
+    61: "Light rain", 63: "Rain", 65: "Heavy rain", 66: "Freezing rain", 67: "Freezing rain",
+    71: "Light snow", 73: "Snow", 75: "Heavy snow", 77: "Snow grains",
+    80: "Showers", 81: "Showers", 82: "Heavy showers", 85: "Snow showers", 86: "Snow showers",
+    95: "Thunder", 96: "Thunder, hail", 99: "Thunder, hail",
+}
+
+
+class Weather(Module):
+    name = "weather"
+    interval = 900
+
+    def fetch(self):
+        loc = self.store.get_settings()["location"]
+        url = (
+            "https://api.open-meteo.com/v1/forecast"
+            f"?latitude={loc['lat']}&longitude={loc['lon']}"
+            "&current=temperature_2m,weather_code,wind_speed_10m"
+            "&daily=temperature_2m_max,temperature_2m_min,weather_code,precipitation_probability_max"
+            "&timezone=auto&forecast_days=2&wind_speed_unit=mph"
+        )
+        self.data = http_json(url)
+
+    def summary(self):
+        if not self.data:
+            return None
+        c, d = self.data["current"], self.data["daily"]
+        return {
+            "temp": round(c["temperature_2m"]),
+            "now": WMO.get(c["weather_code"], "?"),
+            "wind": round(c["wind_speed_10m"]),
+            "days": [
+                {
+                    "hi": round(d["temperature_2m_max"][i]),
+                    "lo": round(d["temperature_2m_min"][i]),
+                    "what": WMO.get(d["weather_code"][i], "?"),
+                    "rain": d.get("precipitation_probability_max", [None, None])[i],
+                }
+                for i in range(2)
+            ],
+        }
+
+    def candidates(self, now):
+        w = self.summary()
+        if not w:
+            return []
+        loc = self.store.get_settings()["location"]["name"]
+
+        def day(label, x):  # keep within the 42 characters that fit without scrolling
+            rain = f" {x['rain']}%" if x["rain"] else ""
+            return f"{label} {x['hi']}/{x['lo']}C {x['what']}{rain}"
+
+        today = day("Today", w["days"][0])
+        if len(today) + len(f"  wind {w['wind']}mph") <= 42:
+            today += f"  wind {w['wind']}mph"
+
+        return [{
+            "priority": 0, "key": "weather",
+            "screen": {
+                "mode": "idle", "layout": "standard",
+                "label": ascii_text(f"WEATHER {loc}".upper()), "accent": "#1c6fb8",
+                "headline": ascii_text(f"{w['temp']}C {w['now']}"), "headline_color": "#ffffff",
+                "lines": [ascii_text(today),
+                          ascii_text(day("Tomorrow", w["days"][1]))],
+                "line_colors": ["#8fc3ff", "#9a9a9a"],
+            },
+        }]
+
+
+# ---- F1 schedule (OpenF1, free for schedules) ----------------------------------
+class F1(Module):
+    name = "f1"
+    interval = 6 * 3600
+    min_gap = 6 * 3600  # the calendar barely changes: settings saves don't refetch it
+    CACHE = "f1-cache.json"
+
+    def raw(self) -> tuple[list, list]:
+        # OpenF1 allows only a few requests a second: cache to disk so restarts
+        # don't refetch, and space the four requests out.
+        p = self.store.dir / self.CACHE
+        try:
+            c = json.loads(p.read_text())
+            if time.time() - c["at"] < self.interval:
+                return c["sessions"], c["meetings"]
+        except (OSError, ValueError, KeyError):
+            pass
+        year = local_now().year
+        sessions, meetings = [], []
+        for y in (year, year + 1):
+            sessions += http_json(f"https://api.openf1.org/v1/sessions?year={y}")
+            time.sleep(2)
+            meetings += http_json(f"https://api.openf1.org/v1/meetings?year={y}")
+            time.sleep(2)
+        p.write_text(json.dumps({"at": time.time(), "sessions": sessions, "meetings": meetings}))
+        return sessions, meetings
+
+    def fetch(self):
+        raw_sessions, raw_meetings = self.raw()
+        sessions = raw_sessions
+        meetings = {m["meeting_key"]: m for m in raw_meetings}
+        out = []
+        for s in sessions:
+            if s.get("is_cancelled"):
+                continue
+            m = meetings.get(s["meeting_key"], {})
+            out.append({
+                "start": dt.datetime.fromisoformat(s["date_start"]),
+                "end": dt.datetime.fromisoformat(s["date_end"]),
+                # testing days are named "Day 1": say "Testing day 1" instead
+                "session": ("Testing " + s["session_name"].lower()) if s["session_name"].startswith("Day ")
+                           else s["session_name"],
+                "meeting": ascii_text(self.meeting_name(m, s)),
+            })
+        out.sort(key=lambda x: x["start"])
+        self.data = out
+
+    def next_and_live(self, now):
+        nxt = live = None
+        for s in self.data or []:
+            if s["start"] <= now < s["end"]:
+                live = s
+            elif s["start"] > now and nxt is None:
+                nxt = s
+        return nxt, live
+
+    @staticmethod
+    def meeting_name(m: dict, s: dict) -> str:
+        name = m.get("meeting_name") or s.get("country_name") or "F1"
+        if "testing" in name.lower():  # "Pre-Season Testing" says nothing about where
+            where = m.get("country_name") or s.get("country_name") or m.get("location") or ""
+            return f"{where} testing".strip()
+        return name
+
+    @staticmethod
+    def short_meeting(name: str) -> str:
+        return name.replace("Grand Prix", "GP").upper()
+
+    @staticmethod
+    def when(s) -> str:
+        t = s["start"].astimezone()
+        return f"{t:%a} {t.day} {t:%b %H:%M}"
+
+    def candidates(self, now):
+        nxt, live = self.next_and_live(now)
+        out = []
+        if live:
+            left = live["end"] - now
+            out.append({"priority": P_F1_LIVE, "key": "f1-live", "screen": {
+                "mode": "f1", "layout": "standard", "label": "F1 SESSION LIVE", "accent": "#e10600",
+                "headline": f"{live['session']} LIVE", "headline_color": "#ffffff",
+                "lines": [self.short_meeting(live["meeting"]), f"Ends in {countdown(left)}"],
+                "line_colors": ["#ff8a80", "#9a9a9a"],
+            }})
+        if nxt:
+            mins = (nxt["start"] - now).total_seconds() / 60
+            alert = int(self.cfg().get("alert_minutes", 10))
+            if 0 <= mins <= alert:
+                out.append({"priority": P_F1_ALERT, "key": "f1-alert", "screen": {
+                    "mode": "f1", "layout": "standard", "label": "F1 STARTING SOON", "accent": "#e10600",
+                    "headline": f"{nxt['session']} in {max(1, math.ceil(mins))} min",
+                    "headline_color": "#ffffff",
+                    "lines": [self.short_meeting(nxt["meeting"]), f"Starts {self.when(nxt)}"],
+                    "line_colors": ["#ff8a80", "#9a9a9a"],
+                }})
+            out.append({"priority": 0, "key": "f1-countdown", "screen": {
+                "mode": "f1", "layout": "standard", "label": "F1 NEXT SESSION", "accent": "#e10600",
+                "headline": f"{nxt['session']} {countdown(nxt['start'] - now)}", "headline_color": "#ffffff",
+                "lines": [self.short_meeting(nxt["meeting"]), self.when(nxt)],
+                "line_colors": ["#ff8a80", "#9a9a9a"],
+            }})
+        return out
+
+
+# ---- planes overhead (adsb.fi open data, 1 request a second max) ---------------
+class Planes(Module):
+    name = "planes"
+    interval = 10
+
+    def __init__(self, *a):
+        super().__init__(*a)
+        self.seen: dict[str, float] = {}  # hex -> first time we showed it
+
+    def fetch(self):
+        s = self.store.get_settings()
+        loc, c = s["location"], s["modules"]["planes"]
+        nm = max(1, math.ceil(float(c["radius_km"]) / 1.852) + 1)
+        data = http_json(f"https://opendata.adsb.fi/api/v3/lat/{loc['lat']}/lon/{loc['lon']}/dist/{nm}")
+        near = []
+        for a in data.get("ac", []):
+            alt = a.get("alt_baro")
+            if not isinstance(alt, (int, float)) or "dst" not in a:
+                continue  # on the ground, or no position
+            km = a["dst"] * 1.852
+            if km <= float(c["radius_km"]) and alt <= int(c["max_alt_ft"]):
+                near.append({**a, "km": km})
+        near.sort(key=lambda a: a["km"])
+        self.data = near
+
+    def candidates(self, now):
+        if not self.data:
+            return []
+        c = self.cfg()
+        t = time.time()
+        for h, first in list(self.seen.items()):
+            if t - first > 600:
+                del self.seen[h]  # cool-down over: may alert again
+        for a in self.data:
+            first = self.seen.setdefault(a["hex"], t)
+            if t - first > float(c.get("show_seconds", 25)):
+                continue
+            call = (a.get("flight") or a.get("r") or a["hex"]).strip()
+            rate = a.get("baro_rate", 0) or 0
+            climb = "climbing" if rate > 300 else "descending" if rate < -300 else "level"
+            l1 = f"{a.get('t', '?')}  {a['alt_baro']:,} ft  {climb}  {a['km']:.1f} km {compass(a.get('dir', 0))}"
+            l2 = " ".join(x for x in (a.get("r", ""), a.get("desc", "")) if x)
+            return [{"priority": P_PLANE, "key": "plane-" + a["hex"], "screen": {
+                "mode": "plane", "layout": "standard", "label": "PLANE OVERHEAD", "accent": "#0b6e4f",
+                "heading": int(a.get("track", -1)) if a.get("track") is not None else -1,
+                "headline": ascii_text(call), "headline_color": "#ffffff",
+                "lines": [ascii_text(l1), ascii_text(l2)], "line_colors": ["#ffb000", "#9a9a9a"],
+            }}]
+        return []
+
+
+# ---- trains (Realtime Trains: needs a token) -----------------------------------
+class Trains(Module):
+    name = "trains"
+    interval = 150
+
+    def fetch(self):
+        if not self.cfg().get("token"):
+            raise RuntimeError("needs a Realtime Trains API token (api-portal.rtt.io)")
+        raise RuntimeError("not written yet: waiting for the API token to test against")
+
+
+# ---- bin day -------------------------------------------------------------------
+class Bins(Module):
+    name = "bins"
+    interval = 3600
+
+    def next_dates(self, today: dt.date):
+        out = []
+        for c in self.cfg().get("collections", []):
+            try:
+                first = dt.date.fromisoformat(c["first"])
+                every = max(1, int(c["every_days"]))
+            except (KeyError, ValueError, TypeError):
+                continue
+            n = max(0, math.ceil((today - first).days / every))
+            out.append({**c, "date": first + dt.timedelta(days=n * every)})
+        return out
+
+    def candidates(self, now):
+        today = now.date()
+        h, m = (int(x) for x in self.cfg().get("remind_from", "17:00").split(":"))
+        due = []
+        for c in self.next_dates(today):
+            if c["date"] == today + dt.timedelta(days=1) and (now.hour, now.minute) >= (h, m):
+                due.append((c, "tomorrow"))
+            elif c["date"] == today and now.hour < 10:
+                due.append((c, "today"))
+        if not due:
+            return []
+        when = due[0][1]
+        names = " + ".join(ascii_text(c["name"]) for c, _ in due)
+        return [{"priority": 0, "key": "bins", "screen": {
+            "mode": "idle", "layout": "standard", "label": f"BIN DAY {when.upper()}", "accent": "#2e7d32",
+            "headline": names, "headline_color": due[0][0].get("color", "#ffffff"),
+            "lines": ["Put the bins out" if when == "tomorrow" else "Collection today", ""],
+            "line_colors": ["#9a9a9a", "#9a9a9a"],
+        }}]
+
+
+# ---- idle board (split screen: F1 left, weather or trains right) -----------------
+class Clock(Module):
+    name = "clock"
+    interval = 3600
+
+    def candidates(self, now):
+        left = {"title": now.strftime("%A").upper(), "big": now.strftime("%d %b").lstrip("0"),
+                "sub": [now.strftime("%B %Y"), ""], "title_color": "#ffb000", "sub_color": "#a0a0a0"}
+        f1 = self.registry.get("f1")
+        if f1 and f1.enabled() and f1.data:
+            nxt, _ = f1.next_and_live(now)
+            if nxt:
+                left = {"title": ("F1 " + F1.short_meeting(nxt["meeting"]))[:21],
+                        "big": countdown(nxt["start"] - now),
+                        "sub": [f"{nxt['session']} {F1.when(nxt)}"[:21], ""],
+                        "title_color": "#e10600", "sub_color": "#a0a0a0"}
+        right = {"title": "FAULDHOUSE", "big": now.strftime("%H:%M"), "sub": ["", ""],
+                 "title_color": "#ffb000", "sub_color": "#a0a0a0"}
+        w = self.registry.get("weather")
+        ws = w.summary() if w and w.enabled() else None
+        if ws:
+            right = {"title": "WEATHER", "big": f"{ws['temp']}C",
+                     "sub": [ws["now"][:21], f"{ws['days'][0]['hi']}/{ws['days'][0]['lo']}C today"],
+                     "title_color": "#8fc3ff", "big_color": "#ffffff", "sub_color": "#a0a0a0"}
+        loc = self.store.get_settings()["location"]["name"]
+        return [{"priority": 0, "key": "idle-board", "screen": {
+            "mode": "idle", "layout": "split", "label": ascii_text(loc.upper()), "accent": "#1c3f8f",
+            "left": left, "right": right,
+        }}]
+
+
+ALL = [Clock, Weather, F1, Planes, Trains, Bins]
+
+
+def start_all(store) -> dict:
+    registry: dict = {}
+    for cls in ALL:
+        registry[cls.name] = cls(store, registry)
+    for m in registry.values():
+        threading.Thread(target=m.run, name=f"module-{m.name}", daemon=True).start()
+    return registry

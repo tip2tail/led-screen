@@ -1,0 +1,190 @@
+'use strict';
+const $ = s => document.querySelector(s);
+const $$ = s => [...document.querySelectorAll(s)];
+let state = null, editing = false, viewerStarted = false;
+
+async function api(method, path, body, raw) {
+  const opts = { method, headers: { 'X-LED': '1' }, credentials: 'same-origin' };
+  if (raw) { opts.body = raw; opts.headers['Content-Type'] = 'application/octet-stream'; }
+  else if (body !== undefined) { opts.body = JSON.stringify(body); opts.headers['Content-Type'] = 'application/json'; }
+  const r = await fetch(path, opts);
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(data.error || r.statusText), { status: r.status, data });
+  return data;
+}
+
+// ---- helpers for the settings forms (data-k="a.b.c") ------------------------
+const getK = (o, k) => k.split('.').reduce((x, p) => x?.[p], o);
+function setK(o, k, v) { const ps = k.split('.'); let x = o; for (const p of ps.slice(0, -1)) x = x[p] ??= {}; x[ps.at(-1)] = v; }
+function fillForm(form, s) {
+  for (const el of form.querySelectorAll('[data-k]')) {
+    const v = getK(s, el.dataset.k);
+    if (el.type === 'checkbox') el.checked = !!v; else el.value = v ?? '';
+  }
+}
+function readForm(form) {
+  const out = {};
+  for (const el of form.querySelectorAll('[data-k]')) {
+    const v = el.type === 'checkbox' ? el.checked : el.type === 'number' ? Number(el.value) : el.value;
+    setK(out, el.dataset.k, v);
+  }
+  return out;
+}
+function flash(form, text) { const s = form.querySelector('.saved'); if (s) { s.textContent = text; setTimeout(() => s.textContent = '', 3000); } }
+
+// ---- bins table ----------------------------------------------------------
+function binRow(b = { name: '', color: '#2e7d32', first: '', every_days: 14 }) {
+  const tr = document.createElement('tr');
+  tr.innerHTML = '<td><input class="b-name" maxlength="20"></td><td><input type="color" class="b-color"></td>' +
+    '<td><input type="date" class="b-first"></td><td><input type="number" min="1" max="365" class="b-every"></td>' +
+    '<td><button type="button" class="quiet b-del">Remove</button></td>';
+  tr.querySelector('.b-name').value = b.name; tr.querySelector('.b-color').value = b.color;
+  tr.querySelector('.b-first').value = b.first; tr.querySelector('.b-every').value = b.every_days;
+  tr.querySelector('.b-del').onclick = () => tr.remove();
+  $('#bins').append(tr);
+}
+function readBins() {
+  return [...$('#bins').rows].map(tr => ({
+    name: tr.querySelector('.b-name').value.trim(), color: tr.querySelector('.b-color').value,
+    first: tr.querySelector('.b-first').value, every_days: Number(tr.querySelector('.b-every').value) || 14,
+  })).filter(b => b.name && b.first);
+}
+
+// ---- rendering -------------------------------------------------------------
+const ago = t => { if (!t) return 'never'; const s = Math.round(Date.now() / 1000 - t); return s < 90 ? s + ' s ago' : s < 5400 ? Math.round(s / 60) + ' min ago' : Math.round(s / 3600) + ' h ago'; };
+const dur = s => { s = Math.round(s); const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return (d ? d + 'd ' : '') + h + 'h ' + m + 'm'; };
+function kv(dl, rows) { dl.innerHTML = ''; for (const [k, v] of rows) { const dt = document.createElement('dt'), dd = document.createElement('dd'); dt.textContent = k; dd.textContent = v; dl.append(dt, dd); } }
+function chip(text, cls) { const c = document.createElement('span'); c.className = 'chip ' + (cls || ''); c.textContent = text; return c; }
+
+function render() {
+  const s = state, d = s.device || {}, online = d.last_seen && s.now - d.last_seen < 20;
+  LedViewer.show(s.feed, s.feed.device?.brightness ?? 128);
+  const n = s.night || {};
+  $('#chips').replaceChildren(
+    chip(online ? 'Board online' : 'Board offline', online ? 'ok' : 'bad'),
+    chip(n.night ? (n.woken ? 'Night mode, woken' : 'Night mode') : 'Day'),
+    chip('Brightness ' + (s.feed.device?.brightness ?? '?')),
+    ...(d.fw ? [chip('Firmware ' + d.fw)] : []),
+    chip(s.auth?.method === 'access' ? 'Signed in as ' + s.auth.user : 'Password login'));
+  $('#logout').dataset.access = s.auth?.method === 'access' ? '1' : '';
+  $('#now-showing').textContent = 'Showing: ' + (s.key || '?') + (online ? '' : ' (the board is not polling; this is what it would show)');
+
+  const ul = $('#msg-list'); ul.innerHTML = '';
+  if (!s.messages.length) ul.innerHTML = '<li class="muted">None</li>';
+  for (const m of s.messages) {
+    const li = document.createElement('li'), sp = document.createElement('span'), b = document.createElement('button');
+    sp.textContent = (m.alert ? 'ALERT: ' : '') + m.text + ' (until ' + new Date(m.expires * 1000).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) + ')';
+    b.className = 'quiet'; b.textContent = 'Remove';
+    b.onclick = async () => { await api('DELETE', '/api/messages/' + m.id); refresh(); };
+    li.append(sp, b); ul.append(li);
+  }
+
+  kv($('#health'), [
+    ['Board', online ? 'online' : 'offline'], ['Last seen', ago(d.last_seen)], ['IP address', d.ip || '?'],
+    ['Firmware', d.fw || '?'], ['Wi-Fi signal', d.rssi ? d.rssi + ' dBm' : '?'],
+    ['Board uptime', d.uptime ? dur(+d.uptime) : '?'], ['Free memory', d.heap ? Math.round(d.heap / 1024) + ' KB' : '?'],
+    ['Presence sensor', d.presence_sensor ? (d.presence ? 'someone there' : 'nobody') + ', last seen ' + ago(d.last_presence) : 'not fitted'],
+    ['Last update attempt', d.ota || 'none'], ['Server', 'v' + s.server.version + ', up ' + dur(s.server.uptime)],
+  ]);
+  const ms = $('#module-status'); ms.innerHTML = '';
+  for (const [name, st] of Object.entries(s.modules)) {
+    const li = document.createElement('li'), sp = document.createElement('span');
+    sp.textContent = name + ': ' + (st.ok ? 'OK' : 'error: ' + st.error) + ' (' + ago(st.at) + ')';
+    li.append(chip(st.ok ? 'OK' : 'Error', st.ok ? 'ok' : 'bad'), sp); ms.append(li);
+  }
+  kv($('#fw-info'), [['Board is running', d.fw || '?'], ['Uploaded', s.firmware.version ? s.firmware.version + ' (' + Math.round(s.firmware.size / 1024) + ' KB, ' + ago(s.firmware.uploaded) + ')' : 'nothing yet'],
+    ['Automatic updates', s.settings.ota.auto ? 'on' : 'off']]);
+
+  if (!editing) {
+    fillForm($('#night-form'), s.settings); fillForm($('#modules-form'), s.settings);
+    $('#bins').innerHTML = ''; for (const b of s.settings.modules.bins.collections) binRow(b);
+  }
+}
+
+async function refresh() {
+  try {
+    state = await api('GET', '/api/state');
+    $('#login').hidden = true; $('#admin').hidden = false;
+    if (!viewerStarted) { viewerStarted = true; await LedViewer.start($('#led')); }
+    render();
+  } catch (e) {
+    if (e.status === 401) {
+      $('#admin').hidden = true; $('#login').hidden = false;
+      if (e.data?.setup) $('#login-error').textContent = 'No password set yet. On the Pi run: sudo led-display set-password';
+      if (e.data?.access) {
+        // Through Cloudflare Access: no password form. Reload once (Cloudflare then
+        // shows its sign-in if the session has ended); after that, offer a button.
+        $('#login-form').hidden = true; $('#access-again').hidden = false;
+        const last = +sessionStorage.getItem('access-reload') || 0;
+        if (Date.now() - last > 60000) { sessionStorage.setItem('access-reload', Date.now()); location.reload(); }
+        return;
+      }
+      $('#login-form').hidden = false; $('#access-again').hidden = true;
+    }
+  }
+}
+
+// ---- events ------------------------------------------------------------------
+$('#login-form').onsubmit = async e => {
+  e.preventDefault(); $('#login-error').textContent = '';
+  try { await api('POST', '/api/login', { password: $('#password').value }); $('#password').value = ''; refresh(); }
+  catch (err) { $('#login-error').textContent = err.message; }
+};
+$('#logout').onclick = async () => {
+  // Through the tunnel: end the Cloudflare Access session; on the LAN: end the password session
+  if ($('#logout').dataset.access) { location.href = '/cdn-cgi/access/logout'; return; }
+  await api('POST', '/api/logout'); location.reload();
+};
+$('#tabs').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  for (const t of $$('#tabs button')) t.setAttribute('aria-selected', String(t === b));
+  for (const t of $$('.tab')) t.hidden = t.id !== 'tab-' + b.dataset.tab;
+  if (b.dataset.tab === 'logs') loadLogs();
+};
+
+// ---- logs ------------------------------------------------------------------
+async function loadLogs() {
+  const kind = $('#log-kind').value, level = $('#log-problems').checked ? 'warn' : 'info';
+  let d;
+  try { d = await api('GET', '/api/logs?kind=' + kind + '&level=' + level); }
+  catch (err) { $('#log-keep').textContent = 'Error: ' + err.message; return; }
+  $('#log-keep').textContent = 'Newest first. Kept for ' + d.keep_days + ' days.';
+  const rows = $('#log-rows'); rows.innerHTML = '';
+  if (!d.events.length) { const tr = rows.insertRow(); const td = tr.insertCell(); td.colSpan = 4; td.textContent = 'Nothing logged.'; }
+  for (const e of d.events) {
+    const tr = rows.insertRow(); tr.className = 'lvl-' + e.level;
+    const t = new Date(e.t * 1000);
+    tr.insertCell().textContent = t.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) + ' ' + t.toLocaleTimeString('en-GB');
+    tr.insertCell().textContent = e.level === 'info' ? '' : e.level === 'warn' ? 'Warning' : 'Error';
+    tr.insertCell().textContent = e.msg;
+    tr.insertCell().textContent = e.who || '';
+  }
+}
+$('#log-kind').onchange = loadLogs; $('#log-problems').onchange = loadLogs; $('#log-refresh').onclick = loadLogs;
+for (const f of ['#night-form', '#modules-form']) {
+  $(f).addEventListener('input', () => editing = true);
+  $(f).onsubmit = async e => {
+    e.preventDefault();
+    const body = readForm(e.target);
+    if (e.target.id === 'modules-form') setK(body, 'modules.bins.collections', readBins());
+    try { await api('PUT', '/api/settings', body); editing = false; flash(e.target, 'Saved'); refresh(); }
+    catch (err) { flash(e.target, 'Error: ' + err.message); }
+  };
+}
+$('#add-bin').onclick = () => { editing = true; binRow(); };
+$('#msg-form').onsubmit = async e => {
+  e.preventDefault();
+  await api('POST', '/api/messages', { text: $('#msg-text').value, color: $('#msg-color').value, minutes: +$('#msg-minutes').value, alert: $('#msg-alert').checked });
+  $('#msg-text').value = ''; refresh();
+};
+$('#fw-form').onsubmit = async e => {
+  e.preventDefault();
+  const file = $('#fw-file').files[0];
+  try {
+    const m = await api('POST', '/api/firmware?version=' + encodeURIComponent($('#fw-version').value), undefined, await file.arrayBuffer());
+    $('#fw-result').textContent = 'Uploaded ' + m.version; refresh();
+  } catch (err) { $('#fw-result').textContent = 'Error: ' + err.message; }
+};
+
+refresh();
+setInterval(refresh, 2000);

@@ -1,0 +1,11 @@
+include/secrets.h
+.pio/
+emulator/dist/screens.wasm
+emulator/dist/preview/
+__pycache__/
+pi/data/
+# PlatformIO regenerates these per machine
+.vscode/c_cpp_properties.json
+.vscode/launch.json
+*.pyc
+

@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LED display</title>
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/viewer.js" defer></script>
+<script src="/static/app.js" defer></script>
+</head>
+<body>
+<main>
+  <section id="login" hidden>
+    <h1>LED display</h1>
+    <form id="login-form">
+      <label>Password <input type="password" id="password" autocomplete="current-password" required></label>
+      <button type="submit">Log in</button>
+      <p class="error" id="login-error" role="alert"></p>
+    </form>
+    <div id="access-again" hidden>
+      <p>Your Cloudflare sign-in has run out.</p>
+      <p><a class="button" href="/">Sign in again</a></p>
+    </div>
+  </section>
+
+  <section id="admin" hidden>
+    <header>
+      <h1>LED display</h1>
+      <div id="chips"></div>
+      <button type="button" id="logout" class="quiet">Log out</button>
+    </header>
+
+    <div class="panel-wrap"><canvas id="led" width="1024" height="256" aria-label="Live view of the display"></canvas></div>
+    <p class="muted" id="now-showing"></p>
+
+    <nav id="tabs" role="tablist">
+      <button role="tab" data-tab="messages" aria-selected="true">Messages</button>
+      <button role="tab" data-tab="night">Night mode</button>
+      <button role="tab" data-tab="modules">Modules</button>
+      <button role="tab" data-tab="health">Health</button>
+      <button role="tab" data-tab="firmware">Firmware</button>
+      <button role="tab" data-tab="logs">Logs</button>
+    </nav>
+
+    <div class="tab" id="tab-messages">
+      <form id="msg-form">
+        <label>Message <input id="msg-text" maxlength="95" required placeholder="Tea's ready"></label>
+        <div class="row">
+          <label>Colour <input type="color" id="msg-color" value="#ffffff"></label>
+          <label>Show for (minutes) <input type="number" id="msg-minutes" value="10" min="1" max="10080"></label>
+          <label class="check"><input type="checkbox" id="msg-alert"> Interrupt everything (alert)</label>
+        </div>
+        <button type="submit">Send to display</button>
+      </form>
+      <h2>Active messages</h2>
+      <ul id="msg-list" class="list"></ul>
+    </div>
+
+    <div class="tab" id="tab-night" hidden>
+      <form id="night-form" class="settings">
+        <label>Night mode
+          <select data-k="night.mode"><option value="off">Off</option><option value="schedule">On a schedule</option></select>
+        </label>
+        <div class="row">
+          <label>From <input type="time" data-k="night.start"></label>
+          <label>Until <input type="time" data-k="night.end"></label>
+        </div>
+        <label>At night
+          <select data-k="night.action"><option value="dim">Dim</option><option value="blank">Turn off</option></select>
+        </label>
+        <label>Dim brightness (0 to 128) <input type="number" min="0" max="128" data-k="night.dim_brightness"></label>
+        <label class="check"><input type="checkbox" data-k="night.presence_wake"> Wake when someone is in front of it (presence sensor)</label>
+        <label>Stay awake for (minutes) <input type="number" min="1" max="60" data-k="night.wake_minutes"></label>
+        <h2>Daytime</h2>
+        <label>Brightness (0 to 128, the power cap) <input type="number" min="0" max="128" data-k="display.brightness"></label>
+        <label>Seconds per idle screen <input type="number" min="3" max="600" data-k="display.rotate_seconds"></label>
+        <button type="submit">Save</button> <span class="saved" aria-live="polite"></span>
+      </form>
+    </div>
+
+    <div class="tab" id="tab-modules" hidden>
+      <form id="modules-form" class="settings">
+        <h2>Location</h2>
+        <div class="row">
+          <label>Name <input data-k="location.name"></label>
+          <label>Latitude <input type="number" step="0.0001" data-k="location.lat"></label>
+          <label>Longitude <input type="number" step="0.0001" data-k="location.lon"></label>
+        </div>
+        <h2>Screens</h2>
+        <label class="check"><input type="checkbox" data-k="modules.clock.enabled"> Idle board (date or F1 countdown, weather)</label>
+        <label class="check"><input type="checkbox" data-k="modules.weather.enabled"> Weather (Open-Meteo)</label>
+        <label class="check"><input type="checkbox" data-k="modules.f1.enabled"> F1 schedule and alerts (OpenF1)</label>
+        <label>Alert this many minutes before a session <input type="number" min="0" max="120" data-k="modules.f1.alert_minutes"></label>
+        <label class="check"><input type="checkbox" data-k="modules.planes.enabled"> Planes overhead (adsb.fi)</label>
+        <div class="row">
+          <label>Radius (km) <input type="number" step="0.1" min="0.5" max="30" data-k="modules.planes.radius_km"></label>
+          <label>Below (ft) <input type="number" min="1000" max="45000" step="500" data-k="modules.planes.max_alt_ft"></label>
+          <label>Show for (s) <input type="number" min="5" max="120" data-k="modules.planes.show_seconds"></label>
+        </div>
+        <label class="check"><input type="checkbox" data-k="modules.trains.enabled"> Trains (Realtime Trains, needs a token, not written yet)</label>
+        <div class="row">
+          <label>Station code <input data-k="modules.trains.station" maxlength="3"></label>
+          <label>API token <input type="password" autocomplete="off" data-k="modules.trains.token"></label>
+        </div>
+        <label class="check"><input type="checkbox" data-k="modules.bins.enabled"> Bin day reminders</label>
+        <label>Remind the evening before from <input type="time" data-k="modules.bins.remind_from"></label>
+        <table class="bins"><thead><tr><th>Bin</th><th>Colour</th><th>A collection date</th><th>Every (days)</th><th></th></tr></thead><tbody id="bins"></tbody></table>
+        <button type="button" id="add-bin" class="quiet">Add bin</button>
+        <h2>Updates</h2>
+        <label class="check"><input type="checkbox" data-k="ota.auto"> Let the board install uploaded firmware by itself</label>
+        <button type="submit">Save</button> <span class="saved" aria-live="polite"></span>
+      </form>
+    </div>
+
+    <div class="tab" id="tab-health" hidden>
+      <dl id="health" class="kv"></dl>
+      <h2>Modules</h2>
+      <ul id="module-status" class="list"></ul>
+    </div>
+
+    <div class="tab" id="tab-firmware" hidden>
+      <dl id="fw-info" class="kv"></dl>
+      <form id="fw-form">
+        <label>Firmware file (.pio/build/esp32s3/firmware.bin) <input type="file" id="fw-file" accept=".bin" required></label>
+        <label>Version (must match FW_VERSION in platformio.ini) <input id="fw-version" required pattern="[0-9A-Za-z._\-]{1,32}"></label>
+        <button type="submit">Upload</button> <span class="saved" id="fw-result" aria-live="polite"></span>
+      </form>
+      <p class="muted">The board checks every few seconds. If its version differs from the uploaded one and automatic updates are on, it downloads and restarts.</p>
+    </div>
+
+    <div class="tab" id="tab-logs" hidden>
+      <div class="logbar">
+        <select id="log-kind" aria-label="Which log">
+          <option value="server">Server messages</option>
+          <option value="board">Board events</option>
+          <option value="activity">Activity (sign-ins and changes)</option>
+        </select>
+        <label class="inline"><input type="checkbox" id="log-problems"> Warnings and errors only</label>
+        <button type="button" id="log-refresh">Refresh</button>
+      </div>
+      <p class="muted" id="log-keep"></p>
+      <table class="logs"><thead><tr><th>When</th><th></th><th>What</th><th>Who</th></tr></thead><tbody id="log-rows"></tbody></table>
+    </div>
+  </section>
+</main>
+</body>
+</html>

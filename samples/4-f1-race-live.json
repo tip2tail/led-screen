@@ -1,0 +1,14 @@
+{
+  "mode": "f1",
+  "layout": "grid",
+  "label": "F1 RACE  LAP 34/58",
+  "accent": "#e10600",
+  "grid": [
+    {"text": "1 NOR", "extra": "LEADER", "color": "#ff8000"},
+    {"text": "2 VER", "extra": "+1.842", "color": "#3671c6"},
+    {"text": "3 LEC", "extra": "+4.105", "color": "#e8002d"},
+    {"text": "4 PIA", "extra": "+6.930", "color": "#ff8000"},
+    {"text": "5 RUS", "extra": "+11.27", "color": "#27f4d2"},
+    {"text": "6 HAM", "extra": "+13.90", "color": "#e8002d"}
+  ]
+}

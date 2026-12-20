@@ -1,0 +1,11 @@
+{
+  "mode": "plane",
+  "layout": "standard",
+  "label": "PLANE OVERHEAD",
+  "accent": "#0b6e4f",
+  "heading": 145,
+  "headline": "BA1442 EDI to LHR",
+  "headline_color": "#ffffff",
+  "lines": ["A320neo  7,400 ft  climbing  2.1 km NE", "British Airways  Edinburgh > Heathrow"],
+  "line_colors": ["#ffb000", "#9a9a9a"]
+}
