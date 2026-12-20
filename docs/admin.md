@@ -1,3 +1,16 @@
+## Layout (December 2026)
+
+The live view sits at the top of every tab (pinned while scrolling on a phone). Tabs:
+
+- **Messages**: send a message, and the ones on the display now.
+- **Screens**: one collapsible card per screen (home location, idle board, weather, F1, planes, bin day, next flight, next holiday, trains). Each card's header shows On/Off and any problem; inside are its settings, its preview button, its optional API key and its last update. One Save at the bottom (pinned).
+- **Display**: daytime brightness and rotation, and night mode.
+- **Health**: board, panels (test pattern), power, presence sensor, data sources.
+- **Airband**: Edinburgh frequencies and nearby airports.
+- **System**: firmware (automatic updates, upload) and a summary of API keys.
+- **Logs**.
+
+On phones, the bin, flight and holiday tables turn into one labelled mini-card per row.
 # Admin page and live viewer
 
 - At home: **http://192.168.1.3:8000/**, with the password set by

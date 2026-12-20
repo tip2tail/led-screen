@@ -30,8 +30,13 @@ function readForm(form) {
   }
   return out;
 }
-function flash(form, text) { const s = form.querySelector('.saved'); if (s) { s.textContent = text; setTimeout(() => s.textContent = '', 3000); } }
+function flash(form, text) { const s = form.querySelector('.savebar .saved') || form.querySelector('.saved'); if (s) { s.textContent = text; setTimeout(() => s.textContent = '', 3000); } }
 
+// On a phone the row tables stack: each cell shows its column name (CSS ::before)
+function labelCells(tr) {
+  const heads = [...tr.closest('table').tHead.rows[0].cells].map(th => th.textContent);
+  [...tr.cells].forEach((td, i) => { if (heads[i]) td.dataset.label = heads[i]; });
+}
 // ---- bins table ----------------------------------------------------------
 function binRow(b = { name: '', color: '#2e7d32', first: '', every_days: 14 }) {
   const tr = document.createElement('tr');
@@ -44,7 +49,7 @@ function binRow(b = { name: '', color: '#2e7d32', first: '', every_days: 14 }) {
     // a removal is an unsaved edit too: stop the 2-second refresh putting it back
     editing = true; tr.remove(); flash($('#modules-form'), 'Removed: press Save to keep it');
   };
-  $('#bins').append(tr);
+  $('#bins').append(tr); labelCells(tr);
 }
 // ---- flights and holidays tables ---------------------------------------------------
 const HOLIDAY_TYPES = ['beach', 'cruise', 'city', 'staycation', 'ski', 'camping', 'other'];
@@ -54,7 +59,7 @@ function rowFrom(tbody, cells, values) {
   const del = tr.insertCell(); del.innerHTML = '<button type="button" class="quiet">Remove</button>';
   for (const [cls] of cells) tr.querySelector('.' + cls).value = values[cls] ?? '';
   del.firstChild.onclick = () => { editing = true; tr.remove(); flash($('#modules-form'), 'Removed: press Save to keep it'); };
-  tbody.append(tr);
+  tbody.append(tr); labelCells(tr);
 }
 function flightRow(f = {}) {
   rowFrom($('#flights'), [['f-flight', '<input maxlength="10" placeholder="BA 1441">'], ['f-date', '<input type="date">'],
@@ -72,12 +77,17 @@ const readHolidays = () => rowsOf('#holidays', { name: 'h-name', type: 'h-type',
 
 // ---- API keys ------------------------------------------------------------------------
 function renderKeys(keys) {
-  const box = $('#keys');
-  if (box.dataset.sig === JSON.stringify(keys)) return;
-  box.dataset.sig = JSON.stringify(keys); box.innerHTML = '';
+  const sum = $('#keys-summary');
+  if (sum.dataset.sig === JSON.stringify(keys)) return;
+  sum.dataset.sig = JSON.stringify(keys); sum.innerHTML = '';
   for (const [name, k] of Object.entries(keys)) {
+    const li = document.createElement('li'), sp = document.createElement('span');
+    sp.textContent = k.label + ': ' + (k.set ? 'saved (' + k.hint + ')' : 'not set') + ', for ' + k.module;
+    li.append(chip(k.set ? 'Set' : 'Not set', k.set ? 'ok' : ''), sp); sum.append(li);
+    const box = document.querySelector('.key[data-key="' + name + '"]'); if (!box) continue;
+    box.innerHTML = '';
     const div = document.createElement('div'); div.className = 'keycard';
-    const h = document.createElement('h3'); h.textContent = k.label + (k.set ? ' (saved ' + k.hint + ')' : ' (not set)');
+    const h = document.createElement('h3'); h.textContent = 'Optional key: ' + k.label + (k.set ? ' (saved ' + k.hint + ')' : ' (not set)');
     const p = document.createElement('p'); p.className = 'muted';
     p.textContent = 'Without a key: ' + k.free_default + '. With a key: ' + k.adds + '. ' + k.how + ' ';
     const a = document.createElement('a'); a.href = k.signup; a.textContent = 'Sign up'; a.target = '_blank'; a.rel = 'noopener noreferrer'; p.append(a);
@@ -225,7 +235,20 @@ function render() {
     for (const b of day.bins) { const dot = document.createElement('span'); dot.className = 'swatch'; dot.style.background = b.color; li.append(dot); }
     li.append(sp); bu.append(li);
   }
-  $('#bins-preview').textContent = s.preview?.key === 'bins' ? 'Showing now: stop' : 'Show the reminder on the display (30 s)';
+  $('#bins-preview').textContent = s.preview?.key === 'bins' ? 'Showing now: stop' : 'Preview on the display (30 s)';
+
+  // ---- screen cards: On/Off and source status in each card's header ---------------
+  for (const card of $$('details.mod')) {
+    const name = card.dataset.mod, sumEl = card.querySelector('.sum');
+    if (name === 'location') { sumEl.replaceChildren(chip(s.settings.location?.name || 'not set')); continue; }
+    const on = !!s.settings.modules[name]?.enabled, st = s.modules[name];
+    const chips = [chip(on ? 'On' : 'Off', on ? 'ok' : '')];
+    if (on && st && !st.ok) chips.push(chip('Problem', 'bad'));
+    if (s.preview?.key === name) chips.push(chip('Previewing'));
+    sumEl.replaceChildren(...chips);
+    const p = card.querySelector('.status');
+    if (p) { p.className = 'status muted' + (st && !st.ok ? ' bad' : ''); p.textContent = st ? (st.ok ? 'Last update OK, ' + ago(st.at) : 'Problem: ' + st.error + ' (' + ago(st.at) + ')') : ''; }
+  }
 
   const ms = $('#module-status'); ms.innerHTML = '';
   for (const [name, st] of Object.entries(s.modules)) {
@@ -237,7 +260,7 @@ function render() {
     ['Automatic updates', s.settings.ota.auto ? 'on' : 'off']]);
 
   if (!editing) {
-    fillForm($('#night-form'), s.settings); fillForm($('#modules-form'), s.settings);
+    fillForm($('#night-form'), s.settings); fillForm($('#modules-form'), s.settings); fillForm($('#system-form'), s.settings);
     $('#bins').innerHTML = ''; for (const b of s.settings.modules.bins.collections) binRow(b);
     $('#flights').innerHTML = ''; for (const f of s.settings.modules.flights?.list || []) flightRow(f);
     $('#holidays').innerHTML = ''; for (const h of s.settings.modules.holidays?.list || []) holidayRow(h);
@@ -315,7 +338,7 @@ $('#test-pattern').onclick = async () => {
   setTimeout(() => $('#test-result').textContent = '', 20000);
 };
 $('#log-kind').onchange = loadLogs; $('#log-problems').onchange = loadLogs; $('#log-refresh').onclick = loadLogs;
-for (const f of ['#night-form', '#modules-form']) {
+for (const f of ['#night-form', '#modules-form', '#system-form']) {
   $(f).addEventListener('input', () => editing = true);
   $(f).onsubmit = async e => {
     e.preventDefault();

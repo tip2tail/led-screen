@@ -30,167 +30,282 @@
       <button type="button" id="logout" class="quiet">Log out</button>
     </header>
 
-    <div class="panel-wrap"><canvas id="led" width="1024" height="256" aria-label="Live view of the display"></canvas></div>
-    <p class="muted" id="now-showing"></p>
-      <details class="atc">
-        <summary>Nearest airports: radio frequencies</summary>
-        <h3>Edinburgh (EGPH), checked against the official AIP</h3>
-        <table class="atc-table">
-          <thead><tr><th>Service</th><th>Callsign</th><th>Channel</th><th>Tune to</th><th>Hours (local)</th><th>Notes</th></tr></thead>
-          <tbody>
-            <tr><td>ATIS</td><td>Edinburgh Information</td><td class="mhz">131.355</td><td class="mhz">131.350</td><td>24 h</td><td>Recorded weather and runway in use. Also by phone: 0131 348 4823</td></tr>
-            <tr><td>Approach</td><td>Edinburgh Approach</td><td class="mhz">121.205</td><td class="mhz">121.200</td><td>24 h</td><td>Also the control zone channel</td></tr>
-            <tr><td>Radar</td><td>Edinburgh Radar</td><td class="mhz">121.205</td><td class="mhz">121.200</td><td>24 h</td><td>Subject to NOTAM</td></tr>
-            <tr><td>Radar</td><td>Edinburgh Radar</td><td class="mhz">128.980</td><td class="mhz">128.975</td><td>24 h</td><td>As directed by ATC</td></tr>
-            <tr><td>Tower</td><td>Edinburgh Tower</td><td class="mhz">118.705</td><td class="mhz">118.700</td><td>24 h</td><td>Takeoffs and landings; handles ground too outside Ground's hours</td></tr>
-            <tr><td>Ground</td><td>Edinburgh Ground</td><td class="mhz">121.755</td><td class="mhz">121.750</td><td>06:00 to 22:00</td><td>Taxiing and stands</td></tr>
-            <tr><td>Ground</td><td></td><td class="mhz">121.980</td><td class="mhz">121.975</td><td>06:00 to 22:00</td><td>As directed by ATC</td></tr>
-            <tr><td>Fire</td><td>Edinburgh Fire</td><td class="mhz">121.605</td><td class="mhz">121.600</td><td>Emergencies</td><td>Fire crews at an aircraft on the ground</td></tr>
-            <tr><td>Emergency</td><td></td><td class="mhz">121.500</td><td class="mhz">121.500</td><td>On request</td><td>International distress frequency</td></tr>
-          </tbody>
-        </table>
-        <p class="muted">From the UK AIP (NATS), EGPH AD 2.18, AIRAC 26 November 2026. The AIP gives 8.33 kHz channel names; "Tune to" is the actual frequency to set on a scanner. 128.975 and 121.975 need a scanner with 8.33 kHz steps. Airband is 118 to 137 MHz AM, which a CB set (27 MHz) can't receive. Listening only: transmitting needs a licence.</p>
-        <h3>Other airports nearby</h3>
-        <div id="other-airports"></div>
-        <p class="muted">Other airports: community data from OurAirports (ourairports.com), refreshed weekly and nearest to the home location in Modules. It can lag behind official changes: check the UK AIP before relying on it.</p>
-      </details>
+    <!-- Always visible, so previews and messages can be seen from any tab -->
+    <div class="live">
+      <div class="panel-wrap"><canvas id="led" width="1024" height="256" aria-label="Live view of the display"></canvas></div>
+      <p class="muted" id="now-showing"></p>
+    </div>
 
     <nav id="tabs" role="tablist">
       <button role="tab" data-tab="messages" aria-selected="true">Messages</button>
-      <button role="tab" data-tab="night">Night mode</button>
-      <button role="tab" data-tab="modules">Modules</button>
+      <button role="tab" data-tab="screens">Screens</button>
+      <button role="tab" data-tab="display">Display</button>
       <button role="tab" data-tab="health">Health</button>
-      <button role="tab" data-tab="firmware">Firmware</button>
+      <button role="tab" data-tab="radio">Airband</button>
+      <button role="tab" data-tab="system">System</button>
       <button role="tab" data-tab="logs">Logs</button>
     </nav>
 
+    <!-- ================================================================ Messages -->
     <div class="tab" id="tab-messages">
-      <form id="msg-form">
-        <label>Message <input id="msg-text" maxlength="95" required placeholder="Tea's ready"></label>
-        <div class="row">
-          <label>Colour <input type="color" id="msg-color" value="#ffffff"></label>
-          <label>Show for (minutes) <input type="number" id="msg-minutes" value="10" min="1" max="10080"></label>
+      <div class="card">
+        <h2>Send a message</h2>
+        <form id="msg-form">
+          <label>Message <input id="msg-text" maxlength="95" required placeholder="Tea's ready"></label>
+          <div class="row">
+            <label>Colour <input type="color" id="msg-color" value="#ffffff"></label>
+            <label>Show for (minutes) <input type="number" id="msg-minutes" value="10" min="1" max="10080"></label>
+          </div>
           <label class="check"><input type="checkbox" id="msg-alert"> Interrupt everything (alert)</label>
-        </div>
-        <button type="submit">Send to display</button>
-      </form>
-      <h2>Active messages</h2>
-      <ul id="msg-list" class="list"></ul>
-    </div>
-
-    <div class="tab" id="tab-night" hidden>
-      <form id="night-form" class="settings">
-        <label>Night mode
-          <select data-k="night.mode"><option value="off">Off</option><option value="schedule">On a schedule</option></select>
-        </label>
-        <div class="row">
-          <label>From <input type="time" data-k="night.start"></label>
-          <label>Until <input type="time" data-k="night.end"></label>
-        </div>
-        <label>At night
-          <select data-k="night.action"><option value="dim">Dim</option><option value="blank">Turn off</option></select>
-        </label>
-        <label>Dim brightness (0 to 128) <input type="number" min="0" max="128" data-k="night.dim_brightness"></label>
-        <label class="check"><input type="checkbox" data-k="night.presence_wake"> Wake when someone is in front of it (presence sensor)</label>
-        <label>Stay awake for (minutes) <input type="number" min="1" max="60" data-k="night.wake_minutes"></label>
-        <h2>Daytime</h2>
-        <label>Brightness (0 to 128, the power cap) <input type="number" min="0" max="128" data-k="display.brightness"></label>
-        <label>Seconds per idle screen <input type="number" min="3" max="600" data-k="display.rotate_seconds"></label>
-        <button type="submit">Save</button> <span class="saved" aria-live="polite"></span>
-      </form>
-    </div>
-
-    <div class="tab" id="tab-modules" hidden>
-      <form id="modules-form" class="settings">
-        <h2>Location</h2>
-        <div class="row">
-          <label>Name <input data-k="location.name"></label>
-          <label>Latitude <input type="number" step="0.0001" data-k="location.lat"></label>
-          <label>Longitude <input type="number" step="0.0001" data-k="location.lon"></label>
-        </div>
-        <h2>Screens</h2>
-        <label class="check"><input type="checkbox" data-k="modules.clock.enabled"> Idle board (date or F1 countdown, weather)</label>
-        <label class="check"><input type="checkbox" data-k="modules.weather.enabled"> Weather (Open-Meteo)</label>
-        <label class="check"><input type="checkbox" data-k="modules.f1.enabled"> F1 schedule and alerts (OpenF1)</label>
-        <label>Alert this many minutes before a session <input type="number" min="0" max="120" data-k="modules.f1.alert_minutes"></label>
-        <label class="check"><input type="checkbox" data-k="modules.planes.enabled"> Planes overhead (adsb.fi)</label>
-        <div class="row">
-          <label>Radius (km) <input type="number" step="0.1" min="0.5" max="30" data-k="modules.planes.radius_km"></label>
-          <label>Below (ft) <input type="number" min="1000" max="45000" step="500" data-k="modules.planes.max_alt_ft"></label>
-          <label>Show for (s) <input type="number" min="5" max="120" data-k="modules.planes.show_seconds"></label>
-        </div>
-        <label class="check"><input type="checkbox" data-k="modules.trains.enabled"> Trains (Realtime Trains: needs its API key below; not written yet)</label>
-        <div class="row">
-          <label>Station code <input data-k="modules.trains.station" maxlength="3"></label>
-        </div>
-        <h2>Next flight</h2>
-        <label class="check"><input type="checkbox" data-k="modules.flights.enabled"> Count down to my next flight</label>
-        <table class="bins"><thead><tr><th>Flight (e.g. U2 6807)</th><th>Date</th><th>Departs (local)</th><th>Note</th><th></th></tr></thead><tbody id="flights"></tbody></table>
-        <button type="button" id="add-flight" class="quiet">Add flight</button>
-        <ul id="flights-info" class="list"></ul>
-        <p><button type="button" class="preview-btn" data-preview="flights">Show on the display (30 s)</button> <span class="saved" aria-live="polite"></span></p>
-        <h2>Next holiday</h2>
-        <label class="check"><input type="checkbox" data-k="modules.holidays.enabled"> Count down to holidays</label>
-        <label>How many upcoming holidays to show <input type="number" min="1" max="4" data-k="modules.holidays.show"></label>
-        <table class="bins"><thead><tr><th>Name</th><th>Type</th><th>From</th><th>To</th><th></th></tr></thead><tbody id="holidays"></tbody></table>
-        <button type="button" id="add-holiday" class="quiet">Add holiday</button>
-        <p><button type="button" class="preview-btn" data-preview="holidays">Show on the display (30 s)</button> <span class="saved" aria-live="polite"></span></p>
-        <label class="check"><input type="checkbox" data-k="modules.bins.enabled"> Bin day reminders</label>
-        <label>Remind the evening before from <input type="time" data-k="modules.bins.remind_from"></label>
-        <table class="bins"><thead><tr><th>Bin</th><th>Colour</th><th>A collection date</th><th>Every (days)</th><th></th></tr></thead><tbody id="bins"></tbody></table>
-        <button type="button" id="add-bin" class="quiet">Add bin</button>
-        <h3>Coming up</h3>
-        <ul id="bins-upcoming" class="list"></ul>
-        <p><button type="button" id="bins-preview">Show the reminder on the display (30 s)</button> <span class="saved" id="bins-preview-result" aria-live="polite"></span></p>
-        <p class="muted">Shows the next collection's "BIN DAY TOMORROW" screen on the board and in the viewer above, even at night. Save any changes first.</p>
-        <h2>API keys (optional)</h2>
-        <p class="muted">Everything works on free sources without keys. A key upgrades a module. Keys are kept on the Pi only (not in GitHub or the logs) and are never shown again in full.</p>
-        <div id="keys"></div>
-        <h2>Updates</h2>
-        <label class="check"><input type="checkbox" data-k="ota.auto"> Let the board install uploaded firmware by itself</label>
-        <button type="submit">Save</button> <span class="saved" aria-live="polite"></span>
-      </form>
-    </div>
-
-    <div class="tab" id="tab-health" hidden>
-      <h2>Board</h2>
-      <dl id="health" class="kv"></dl>
-      <h2>Panels</h2>
-      <dl id="health-panels" class="kv"></dl>
-      <p class="muted">The board can't see its own LEDs. "Drawing" means the panel driver started and frames are going out. Proof they're lit comes from the power monitor (current drawn), or from the test pattern seen by eye or camera.</p>
-      <p><button type="button" id="test-pattern">Show test pattern</button> <span class="saved" id="test-result" aria-live="polite"></span></p>
-      <p class="muted">Each panel gets a coloured border (left red, right green), eight colour bars and a moving white line, for 15 seconds. Missing colours or rows point to a loose ribbon cable.</p>
-      <h2>Power</h2>
-      <dl id="health-power" class="kv"></dl>
-      <h2>Presence sensor</h2>
-      <dl id="health-presence" class="kv"></dl>
-      <div class="radar" id="radar" hidden><div class="radar-bar"><span id="radar-dot"></span></div><div class="radar-scale"><span>0 m</span><span>3 m</span><span>6 m</span></div></div>
-      <h2>Modules</h2>
-      <ul id="module-status" class="list"></ul>
-    </div>
-
-    <div class="tab" id="tab-firmware" hidden>
-      <dl id="fw-info" class="kv"></dl>
-      <form id="fw-form">
-        <label>Firmware file (.pio/build/esp32s3/firmware.bin) <input type="file" id="fw-file" accept=".bin" required></label>
-        <label>Version (must match FW_VERSION in platformio.ini) <input id="fw-version" required pattern="[0-9A-Za-z._\-]{1,32}"></label>
-        <button type="submit">Upload</button> <span class="saved" id="fw-result" aria-live="polite"></span>
-      </form>
-      <p class="muted">The board checks every few seconds. If its version differs from the uploaded one and automatic updates are on, it downloads and restarts.</p>
-    </div>
-
-    <div class="tab" id="tab-logs" hidden>
-      <div class="logbar">
-        <select id="log-kind" aria-label="Which log">
-          <option value="server">Server messages</option>
-          <option value="board">Board events</option>
-          <option value="activity">Activity (sign-ins and changes)</option>
-        </select>
-        <label class="inline"><input type="checkbox" id="log-problems"> Warnings and errors only</label>
-        <button type="button" id="log-refresh">Refresh</button>
+          <button type="submit">Send to display</button>
+        </form>
       </div>
-      <p class="muted" id="log-keep"></p>
-      <table class="logs"><thead><tr><th>When</th><th></th><th>What</th><th>Who</th></tr></thead><tbody id="log-rows"></tbody></table>
+      <div class="card">
+        <h2>On the display now</h2>
+        <ul id="msg-list" class="list"></ul>
+      </div>
+    </div>
+
+    <!-- ================================================================ Screens -->
+    <div class="tab" id="tab-screens" hidden>
+      <form id="modules-form" class="settings">
+        <p class="muted intro">Each screen has its own card. Everything runs on free sources; an optional API key in a card adds more detail. Tap a card to open it, then press Save at the bottom.</p>
+
+        <details class="card mod" data-mod="location">
+          <summary><span class="t">Home location</span><span class="sum" id="sum-location"></span></summary>
+          <div class="body">
+            <p class="muted">Used for weather, planes overhead and the nearest airports.</p>
+            <div class="row">
+              <label>Name <input data-k="location.name"></label>
+              <label>Latitude <input type="number" step="0.0001" data-k="location.lat"></label>
+              <label>Longitude <input type="number" step="0.0001" data-k="location.lon"></label>
+            </div>
+          </div>
+        </details>
+
+        <details class="card mod" data-mod="clock">
+          <summary><span class="t">Idle board</span><span class="sum"></span></summary>
+          <div class="body">
+            <label class="check"><input type="checkbox" data-k="modules.clock.enabled"> On</label>
+            <p class="muted">The everyday screen: the date or the next F1 countdown, with the weather.</p>
+            <p class="status"></p>
+          </div>
+        </details>
+
+        <details class="card mod" data-mod="weather">
+          <summary><span class="t">Weather</span><span class="sum"></span></summary>
+          <div class="body">
+            <label class="check"><input type="checkbox" data-k="modules.weather.enabled"> On</label>
+            <p class="muted">Source: Open-Meteo (free, no key).</p>
+            <p class="status"></p>
+          </div>
+        </details>
+
+        <details class="card mod" data-mod="f1">
+          <summary><span class="t">Formula 1</span><span class="sum"></span></summary>
+          <div class="body">
+            <label class="check"><input type="checkbox" data-k="modules.f1.enabled"> On</label>
+            <label>Alert this many minutes before a session <input type="number" min="0" max="120" data-k="modules.f1.alert_minutes"></label>
+            <p class="muted">Source: OpenF1 (free, no key).</p>
+            <p class="status"></p>
+          </div>
+        </details>
+
+        <details class="card mod" data-mod="planes">
+          <summary><span class="t">Planes overhead</span><span class="sum"></span></summary>
+          <div class="body">
+            <label class="check"><input type="checkbox" data-k="modules.planes.enabled"> On</label>
+            <div class="row">
+              <label>Radius (km) <input type="number" step="0.1" min="0.5" max="30" data-k="modules.planes.radius_km"></label>
+              <label>Below (ft) <input type="number" min="1000" max="45000" step="500" data-k="modules.planes.max_alt_ft"></label>
+              <label>Show for (s) <input type="number" min="5" max="120" data-k="modules.planes.show_seconds"></label>
+            </div>
+            <p class="muted">Source: adsb.fi (free, no key).</p>
+            <p class="status"></p>
+          </div>
+        </details>
+
+        <details class="card mod" data-mod="bins">
+          <summary><span class="t">Bin day</span><span class="sum"></span></summary>
+          <div class="body">
+            <label class="check"><input type="checkbox" data-k="modules.bins.enabled"> On</label>
+            <label>Remind the evening before from <input type="time" data-k="modules.bins.remind_from"></label>
+            <table class="rows"><thead><tr><th>Bin</th><th>Colour</th><th>A collection date</th><th>Every (days)</th><th></th></tr></thead><tbody id="bins"></tbody></table>
+            <button type="button" id="add-bin" class="quiet">Add bin</button>
+            <h3>Coming up</h3>
+            <ul id="bins-upcoming" class="list"></ul>
+            <p class="actions"><button type="button" id="bins-preview" class="quiet">Preview on the display (30 s)</button> <span class="saved" id="bins-preview-result" aria-live="polite"></span></p>
+            <p class="status"></p>
+          </div>
+        </details>
+
+        <details class="card mod" data-mod="flights">
+          <summary><span class="t">Next flight</span><span class="sum"></span></summary>
+          <div class="body">
+            <label class="check"><input type="checkbox" data-k="modules.flights.enabled"> On: count down to my next flight</label>
+            <table class="rows"><thead><tr><th>Flight (e.g. U2 6807)</th><th>Date</th><th>Departs (local)</th><th>Note</th><th></th></tr></thead><tbody id="flights"></tbody></table>
+            <button type="button" id="add-flight" class="quiet">Add flight</button>
+            <ul id="flights-info" class="list"></ul>
+            <p class="actions"><button type="button" class="preview-btn quiet" data-preview="flights">Preview on the display (30 s)</button> <span class="saved" aria-live="polite"></span></p>
+            <div class="key" data-key="aerodatabox"></div>
+            <p class="status"></p>
+          </div>
+        </details>
+
+        <details class="card mod" data-mod="holidays">
+          <summary><span class="t">Next holiday</span><span class="sum"></span></summary>
+          <div class="body">
+            <label class="check"><input type="checkbox" data-k="modules.holidays.enabled"> On: count down to holidays</label>
+            <label>How many upcoming holidays to show <input type="number" min="1" max="4" data-k="modules.holidays.show"></label>
+            <table class="rows"><thead><tr><th>Name</th><th>Type</th><th>From</th><th>To</th><th></th></tr></thead><tbody id="holidays"></tbody></table>
+            <button type="button" id="add-holiday" class="quiet">Add holiday</button>
+            <p class="actions"><button type="button" class="preview-btn quiet" data-preview="holidays">Preview on the display (30 s)</button> <span class="saved" aria-live="polite"></span></p>
+            <p class="status"></p>
+          </div>
+        </details>
+
+        <details class="card mod" data-mod="trains">
+          <summary><span class="t">Trains</span><span class="sum"></span></summary>
+          <div class="body">
+            <label class="check"><input type="checkbox" data-k="modules.trains.enabled"> On</label>
+            <div class="row"><label>Station code <input data-k="modules.trains.station" maxlength="3"></label></div>
+            <p class="muted">Not written yet: it needs the Realtime Trains key below to build and test against.</p>
+            <div class="key" data-key="rtt"></div>
+            <p class="status"></p>
+          </div>
+        </details>
+
+        <div class="savebar"><button type="submit">Save</button> <span class="saved" aria-live="polite"></span></div>
+      </form>
+    </div>
+
+    <!-- ================================================================ Display -->
+    <div class="tab" id="tab-display" hidden>
+      <form id="night-form" class="settings">
+        <div class="card">
+          <h2>Daytime</h2>
+          <label>Brightness (0 to 128, the power cap) <input type="number" min="0" max="128" data-k="display.brightness"></label>
+          <label>Seconds per idle screen <input type="number" min="3" max="600" data-k="display.rotate_seconds"></label>
+        </div>
+        <div class="card">
+          <h2>Night mode</h2>
+          <label>Night mode
+            <select data-k="night.mode"><option value="off">Off</option><option value="schedule">On a schedule</option></select>
+          </label>
+          <div class="row">
+            <label>From <input type="time" data-k="night.start"></label>
+            <label>Until <input type="time" data-k="night.end"></label>
+          </div>
+          <label>At night
+            <select data-k="night.action"><option value="dim">Dim</option><option value="blank">Turn off</option></select>
+          </label>
+          <label>Dim brightness (0 to 128) <input type="number" min="0" max="128" data-k="night.dim_brightness"></label>
+          <label class="check"><input type="checkbox" data-k="night.presence_wake"> Wake when someone is in front of it (presence sensor)</label>
+          <label>Stay awake for (minutes) <input type="number" min="1" max="60" data-k="night.wake_minutes"></label>
+        </div>
+        <div class="savebar"><button type="submit">Save</button> <span class="saved" aria-live="polite"></span></div>
+      </form>
+    </div>
+
+    <!-- ================================================================ Health -->
+    <div class="tab" id="tab-health" hidden>
+      <div class="grid">
+        <div class="card">
+          <h2>Board</h2>
+          <dl id="health" class="kv"></dl>
+        </div>
+        <div class="card">
+          <h2>Panels</h2>
+          <dl id="health-panels" class="kv"></dl>
+          <p class="actions"><button type="button" id="test-pattern" class="quiet">Show test pattern (15 s)</button> <span class="saved" id="test-result" aria-live="polite"></span></p>
+          <p class="muted">The board can't see its own LEDs. "Drawing" means frames are going out; proof they're lit comes from the power monitor or the test pattern. The pattern gives each panel a coloured border (left red, right green), eight colour bars and a moving line. Missing colours or rows point to a loose ribbon cable.</p>
+        </div>
+        <div class="card">
+          <h2>Power</h2>
+          <dl id="health-power" class="kv"></dl>
+        </div>
+        <div class="card">
+          <h2>Presence sensor</h2>
+          <dl id="health-presence" class="kv"></dl>
+          <div class="radar" id="radar" hidden><div class="radar-bar"><span id="radar-dot"></span></div><div class="radar-scale"><span>0 m</span><span>3 m</span><span>6 m</span></div></div>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Data sources</h2>
+        <ul id="module-status" class="list"></ul>
+      </div>
+    </div>
+
+    <!-- ================================================================ Airband -->
+    <div class="tab" id="tab-radio" hidden>
+      <div class="card">
+        <h2>Edinburgh (EGPH)</h2>
+        <div class="scroll">
+          <table class="atc-table">
+            <thead><tr><th>Service</th><th>Callsign</th><th>Channel</th><th>Tune to</th><th>Hours (local)</th><th>Notes</th></tr></thead>
+            <tbody>
+              <tr><td>ATIS</td><td>Edinburgh Information</td><td class="mhz">131.355</td><td class="mhz">131.350</td><td>24 h</td><td>Recorded weather and runway in use. Also by phone: 0131 348 4823</td></tr>
+              <tr><td>Approach</td><td>Edinburgh Approach</td><td class="mhz">121.205</td><td class="mhz">121.200</td><td>24 h</td><td>Also the control zone channel</td></tr>
+              <tr><td>Radar</td><td>Edinburgh Radar</td><td class="mhz">121.205</td><td class="mhz">121.200</td><td>24 h</td><td>Subject to NOTAM</td></tr>
+              <tr><td>Radar</td><td>Edinburgh Radar</td><td class="mhz">128.980</td><td class="mhz">128.975</td><td>24 h</td><td>As directed by ATC</td></tr>
+              <tr><td>Tower</td><td>Edinburgh Tower</td><td class="mhz">118.705</td><td class="mhz">118.700</td><td>24 h</td><td>Takeoffs and landings; handles ground too outside Ground's hours</td></tr>
+              <tr><td>Ground</td><td>Edinburgh Ground</td><td class="mhz">121.755</td><td class="mhz">121.750</td><td>06:00 to 22:00</td><td>Taxiing and stands</td></tr>
+              <tr><td>Ground</td><td></td><td class="mhz">121.980</td><td class="mhz">121.975</td><td>06:00 to 22:00</td><td>As directed by ATC</td></tr>
+              <tr><td>Fire</td><td>Edinburgh Fire</td><td class="mhz">121.605</td><td class="mhz">121.600</td><td>Emergencies</td><td>Fire crews at an aircraft on the ground</td></tr>
+              <tr><td>Emergency</td><td></td><td class="mhz">121.500</td><td class="mhz">121.500</td><td>On request</td><td>International distress frequency</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="muted">Checked against the UK AIP (NATS), EGPH AD 2.18, AIRAC 26 November 2026. The AIP gives 8.33 kHz channel names; "Tune to" is the actual frequency to set on a scanner. 128.975 and 121.975 need a scanner with 8.33 kHz steps. Airband is 118 to 137 MHz AM, which a CB set (27 MHz) can't receive. Listening only: transmitting needs a licence.</p>
+      </div>
+      <div class="card">
+        <h2>Other airports nearby</h2>
+        <div id="other-airports"></div>
+        <p class="muted">Community data from OurAirports (ourairports.com), refreshed weekly, nearest to the home location. It can lag behind official changes: check the UK AIP before relying on it.</p>
+      </div>
+    </div>
+
+    <!-- ================================================================ System -->
+    <div class="tab" id="tab-system" hidden>
+      <div class="card">
+        <h2>Firmware</h2>
+        <dl id="fw-info" class="kv"></dl>
+        <form id="system-form" class="settings">
+          <label class="check"><input type="checkbox" data-k="ota.auto"> Let the board install uploaded firmware by itself</label>
+          <button type="submit" class="quiet">Save</button> <span class="saved" aria-live="polite"></span>
+        </form>
+        <h3>Upload firmware</h3>
+        <form id="fw-form">
+          <label>Firmware file (.pio/build/esp32s3/firmware.bin) <input type="file" id="fw-file" accept=".bin" required></label>
+          <label>Version (must match FW_VERSION in platformio.ini) <input id="fw-version" required pattern="[0-9A-Za-z._\-]{1,32}"></label>
+          <button type="submit">Upload</button> <span class="saved" id="fw-result" aria-live="polite"></span>
+        </form>
+        <p class="muted">The board checks every few seconds. If its version differs from the uploaded one and automatic updates are on, it downloads and restarts.</p>
+      </div>
+      <div class="card">
+        <h2>API keys</h2>
+        <p class="muted">All optional. Keys are kept on the Pi only (never in GitHub or the logs) and only the last four characters are shown. Add or change them in the screen's own card.</p>
+        <ul id="keys-summary" class="list"></ul>
+      </div>
+    </div>
+
+    <!-- ================================================================ Logs -->
+    <div class="tab" id="tab-logs" hidden>
+      <div class="card">
+        <div class="logbar">
+          <select id="log-kind" aria-label="Which log">
+            <option value="server">Server messages</option>
+            <option value="board">Board events</option>
+            <option value="activity">Activity (sign-ins and changes)</option>
+          </select>
+          <label class="inline"><input type="checkbox" id="log-problems"> Warnings and errors only</label>
+          <button type="button" id="log-refresh" class="quiet">Refresh</button>
+        </div>
+        <p class="muted" id="log-keep"></p>
+        <div class="scroll">
+          <table class="logs"><thead><tr><th>When</th><th></th><th>What</th><th>Who</th></tr></thead><tbody id="log-rows"></tbody></table>
+        </div>
+      </div>
     </div>
   </section>
 </main>
