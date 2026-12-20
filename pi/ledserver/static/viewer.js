@@ -54,7 +54,7 @@ const LedViewer = (() => {
   return {
     async start(el) {
       canvas = el; ctx = canvas.getContext('2d');
-      const r = await fetch('/static/screens.wasm');
+      const r = await fetch((canvas && canvas.dataset.wasm) || '/static/screens.wasm');
       const { instance } = await WebAssembly.instantiate(await r.arrayBuffer(), {});
       ex = instance.exports;
       setup(); new ResizeObserver(setup).observe(canvas);

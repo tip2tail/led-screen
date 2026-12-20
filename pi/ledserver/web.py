@@ -351,10 +351,10 @@ def make_handler(app: App):
                         return self.send(401, {"error": "Cloudflare Access sign-in missing or expired. Reload the page.", "access": True})
                     return self.send(401, {"error": "login", "setup": not app.store.has_password()})
                 return self.send(200, self.state())
-            if path == "/track":
-                # Family flight tracking page. For now only for a signed-in admin;
-                # sharing it with the family is a separate, deliberate step.
-                return self.static("track.html")
+            if path.startswith("/t/"):
+                return self.shared_track(path)
+            if path == "/track":  # the same page for a signed-in admin
+                return self.static_track(shared=False)
             if path == "/api/track":
                 if not self.logged_in():
                     return self.send(401, {"error": "login"})
@@ -399,6 +399,26 @@ def make_handler(app: App):
                 ok, msg = keys.test(name, app.store.get_key(name))
                 event("activity", f"API key {keys.KEYS[name]['label']} tested: {msg}", "info" if ok else "warn", who=self.who())
                 return self.send(200, {"ok": ok, "message": msg})
+            if path == "/api/share":
+                # {"action": "create"} -> a link for the next flight, valid until 6 h after landing
+                # {"action": "stop"} -> switch every link off
+                try:
+                    action = str(self.json_body().get("action", "create"))
+                except (ValueError, AttributeError):
+                    return self.send(400, {"error": "bad request"})
+                if action == "stop":
+                    app.store.remove_shares()
+                    event("activity", "Flight tracking links switched off", who=self.who())
+                    return self.send(200, {"ok": True})
+                m = app.registry.get("flights")
+                up = m.upcoming(local_now()) if m else []
+                if not up:
+                    return self.send(400, {"error": "No flight coming up: add one and press Save first"})
+                f = up[0]
+                ck = m.cache_key(f)
+                token = app.store.add_share(ck, (f["arrive"] + dt.timedelta(hours=6)).timestamp())
+                event("activity", f"Flight tracking link made for {f.get('flight', '').upper()}", who=self.who())
+                return self.send(200, {"path": "/t/" + token, "expires": (f["arrive"] + dt.timedelta(hours=6)).timestamp()})
             if path == "/api/test-pattern":
                 try:
                     secs = max(5, min(120, int(self.json_body().get("seconds", 15))))
@@ -505,6 +525,33 @@ def make_handler(app: App):
             if not p.exists():
                 return self.send(404, {"error": "no firmware"})
             self.send(200, p.read_bytes(), "application/octet-stream")
+
+        def shared_track(self, path: str):
+            # Family share links: /t/<token> (page), /t/<token>/data (JSON) and
+            # /t/static/<file> (the few public files the page needs). This is the
+            # only part of the site Cloudflare Access lets through without a sign-in.
+            parts = path.split("/")[2:]
+            if parts[:1] == ["static"] and len(parts) == 2:
+                if parts[1] not in ("style.css", "viewer.js", "track.js", "screens.wasm"):
+                    return self.send(404, {"error": "not found"})
+                return self.static(parts[1])
+            token = parts[0] if parts else ""
+            share = app.store.shares().get(token) if token else None
+            if not share:
+                return self.send(404, {"error": "expired"}) if parts[1:] == ["data"] else self.static_track(shared=True)
+            if parts[1:] == ["data"]:
+                m = app.registry.get("flights")
+                view = m.track_view(local_now(), only=share["flight"]) if m else None
+                return self.send(200, {"flight": view})
+            if len(parts) == 1:
+                return self.static_track(shared=True)
+            return self.send(404, {"error": "not found"})
+
+        def static_track(self, shared: bool):
+            html = (STATIC / "track.html").read_text(encoding="utf-8")
+            if shared:
+                html = html.replace('"/static/', '"/t/static/')
+            self.send(200, html, "text/html; charset=utf-8", headers={"X-Robots-Tag": "noindex", "Referrer-Policy": "no-referrer"})
 
         def static(self, name: str):
             p = (STATIC / name).resolve()
@@ -617,6 +664,7 @@ def make_handler(app: App):
                 "bins_upcoming": app.registry["bins"].upcoming(dt.date.today()) if "bins" in app.registry else [],
                 "keys": keys.status(app.store),
                 "flights_usage": app.registry["flights"].usage() if "flights" in app.registry else {},
+                "shares": [{"path": "/t/" + k, "flight": v["flight"], "expires": v["expires"]} for k, v in app.store.shares().items()],
                 "flights": [{"flight": f.get("flight"), "date": f.get("date"), "info": f["info"]}
                             for f in app.registry["flights"].upcoming(local_now())] if "flights" in app.registry else [],
                 "airports": [a for a in (app.registry["airports"].data or []) if a["ident"] != "EGPH"][:3]

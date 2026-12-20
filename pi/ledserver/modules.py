@@ -662,9 +662,10 @@ class Flights(Module):
         flying = bool(self.progress(f)) and self.cfg().get("track", True) and f["when"] <= now
         return [{"priority": 15 if flying else 0, "key": "flight", "screen": self.screen(f, now)}]
 
-    def track_view(self, now: dt.datetime) -> dict | None:
-        """What the family tracking page shows: no settings, no notes, nothing private."""
-        up = self.upcoming(now)
+    def track_view(self, now: dt.datetime, only: str | None = None) -> dict | None:
+        """What the family tracking page shows: no settings, no notes, nothing private.
+        only: a share link's flight (cache key); the link shows that flight and no other."""
+        up = [f for f in self.upcoming(now) if only is None or self.cache_key(f) == only]
         if not up:
             return None
         f = up[0]

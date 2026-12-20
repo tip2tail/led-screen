@@ -176,6 +176,28 @@ class Store:
             self.auth["access_team"], self.auth["access_aud"] = team, aud
             self._save("auth.json", self.auth, private=True)
 
+    # ---- family flight-tracking share links (shares.json, mode 600) ---------------
+    def shares(self) -> dict:
+        try:
+            s = json.loads((self.dir / "shares.json").read_text())
+        except (OSError, ValueError):
+            s = {}
+        now = time.time()
+        return {k: v for k, v in s.items() if v.get("expires", 0) > now}
+
+    def add_share(self, flight: str, expires: float) -> str:
+        with self.lock:
+            s = self.shares()
+            token = secrets.token_urlsafe(18)
+            s[token] = {"flight": flight, "expires": expires, "created": time.time()}
+            self._save("shares.json", s, private=True)
+            return token
+
+    def remove_shares(self, flight: str | None = None) -> None:
+        with self.lock:
+            s = {k: v for k, v in self.shares().items() if flight and v["flight"] != flight}
+            self._save("shares.json", s, private=True)
+
     # ---- optional API keys (auth.json, mode 600; see keys.py) ----------------------
     def get_key(self, name: str) -> str:
         self._reload_auth()

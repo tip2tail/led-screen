@@ -216,6 +216,20 @@ function render() {
   }
 
   renderKeys(s.keys || {});
+  const sl = $('#share-list'), shares = s.shares || [], ssig = JSON.stringify(shares);
+  if (sl.dataset.sig !== ssig) {
+    sl.dataset.sig = ssig; sl.innerHTML = '';
+    if (!shares.length) sl.innerHTML = '<li class="muted">No links switched on</li>';
+    for (const sh of shares) {
+      const li = document.createElement('li'), a = document.createElement('a'), b = document.createElement('button');
+      a.href = location.origin + sh.path; a.textContent = location.origin + sh.path; a.target = '_blank'; a.rel = 'noopener';
+      const sp = document.createElement('span'); sp.append(a, ' (until ' + new Date(sh.expires * 1000).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' }) + ')');
+      b.type = 'button'; b.className = 'quiet'; b.textContent = 'Copy';
+      b.onclick = async () => { await navigator.clipboard.writeText(a.href); b.textContent = 'Copied'; setTimeout(() => b.textContent = 'Copy', 2000); };
+      li.append(sp, b); sl.append(li);
+    }
+  }
+  $('#share-stop').disabled = !shares.length;
   const u = s.flights_usage || {};
   $('#adb-usage').textContent = u.month ? 'Used this month: ' + u.units + ' of ' + u.budget + ' units (' + u.lookups + ' lookups, 2 units each). About 24 units per flight. Lookups stop at the budget; the free route and tracking carry on.' : '';
   const fi = $('#flights-info'); fi.innerHTML = '';
@@ -354,6 +368,9 @@ for (const f of ['#night-form', '#modules-form', '#system-form']) {
     catch (err) { flash(e.target, 'Error: ' + err.message); }
   };
 }
+const shareMsg = t => { $('#share-result').textContent = t; setTimeout(() => $('#share-result').textContent = '', 6000); };
+$('#share-make').onclick = async () => { try { await api('POST', '/api/share', { action: 'create' }); shareMsg('Link made: copy it below'); refresh(); } catch (e) { shareMsg('Error: ' + e.message); } };
+$('#share-stop').onclick = async () => { if (!confirm('Switch off every tracking link?')) return; try { await api('POST', '/api/share', { action: 'stop' }); shareMsg('All links switched off'); refresh(); } catch (e) { shareMsg('Error: ' + e.message); } };
 $('#add-bin').onclick = () => { editing = true; binRow(); };
 $('#add-flight').onclick = () => { editing = true; flightRow(); };
 $('#add-holiday').onclick = () => { editing = true; holidayRow(); };

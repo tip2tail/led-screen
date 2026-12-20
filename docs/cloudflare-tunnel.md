@@ -94,3 +94,16 @@ Namecheap BasicDNS back on and re-entering the records above.
   out. It logs `access: tokens now come from ...` as a reminder to run
   `sudo led-display set-access <new team domain> <AUD tag>`.
 - Refused Access tokens are logged with the reason (`journalctl -u led-display | grep access:`).
+## Family tracking links bypass Access (only /t/)
+
+Flight share links (`/t/<token>`) must open without a sign-in. Everything they
+need is under `/t/`: the page, its data (`/t/<token>/data`) and the four
+public files it loads (`/t/static/style.css`, `viewer.js`, `track.js`,
+`screens.wasm`). The server refuses any other file there, and a token is
+random (144 bits), tied to one flight and expires 6 hours after landing.
+
+In Cloudflare Zero Trust: Access > Applications > Add an application >
+Self-hosted. Name "LED tracking links"; public hostname `screen.markyoung.my`,
+path `t/`; policy action **Bypass**, include **Everyone**. Cloudflare applies
+the most specific path, so the admin (everything else) keeps its sign-in.
+Check from a private window: `/t/<a real link>` opens; `/` still asks to sign in.

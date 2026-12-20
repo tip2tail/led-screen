@@ -11,7 +11,10 @@ function kv(rows) {
 }
 
 async function load() {
-  const r = await fetch('/api/track', { credentials: 'same-origin' });
+  // a family share link is /t/<token>; signed in, it's /track
+  const shared = location.pathname.startsWith('/t/');
+  const r = await fetch(shared ? location.pathname.replace(/\/$/, '') + '/data' : '/api/track', { credentials: 'same-origin' });
+  if (shared && r.status === 404) { $('#t-none').hidden = false; $('#t-none').firstElementChild.textContent = 'This tracking link has expired or been switched off.'; $('#t-main').hidden = true; return; }
   if (r.status === 401) { $('#t-login').hidden = false; $('#t-main').hidden = true; return; }
   const f = (await r.json()).flight;
   $('#t-none').hidden = !!f; $('#t-main').hidden = !f;

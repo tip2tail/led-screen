@@ -149,7 +149,11 @@
             <p class="actions"><button type="button" class="preview-btn quiet" data-preview="flights">Preview on the display (30 s)</button> <span class="saved" aria-live="polite"></span></p>
             <h3>Track me</h3>
             <label class="check"><input type="checkbox" data-k="modules.flights.track"> While I'm in the air, show live progress on the display (takes over from the other screens)</label>
-            <p class="muted">Live position comes free from adsb.fi by the flight's callsign, every minute from 30 minutes before departure until landing. <a href="/track" target="_blank" rel="noopener">Open the tracking page</a> (only you can see it for now).</p>
+            <p class="muted">Live position comes free from adsb.fi by the flight's callsign, every minute from 30 minutes before departure until landing. <a href="/track" target="_blank" rel="noopener">Open the tracking page</a>.</p>
+            <h3>Share with family</h3>
+            <p class="muted">A link to a read-only tracking page for the next flight. No sign-in needed; it shows only that flight and stops working 6 hours after landing.</p>
+            <ul id="share-list" class="list"></ul>
+            <p class="actions"><button type="button" id="share-make" class="quiet">Make a share link</button> <button type="button" id="share-stop" class="quiet">Switch all links off</button> <span class="saved" id="share-result" aria-live="polite"></span></p>
             <div class="key" data-key="aerodatabox"></div>
             <div class="row">
               <label>AeroDataBox monthly budget (units; the free plan has 400) <input type="number" min="0" max="400" step="10" data-k="modules.flights.adb_budget"></label>
