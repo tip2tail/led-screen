@@ -64,6 +64,7 @@ class App:
         self.trust_proxy = [ipaddress.ip_network(n) for n in trust_proxy]
         self._access: AccessVerifier | None = None
         self.board_online = False
+        self.power_state = ""
         self.last_presence_log = 0.0
         self.seen_users: dict[str, float] = {}  # Access user -> last sign-in logged
         threading.Thread(target=self._watch_board, daemon=True).start()
@@ -74,10 +75,40 @@ class App:
             seen = self.store.device.get("last_seen", 0)
             if self.board_online and time.time() - seen > 30:
                 self.board_online = False
+                self.power_state = ""
                 event("board", "Board offline (no poll for 30 s)", "warn")
+
+    def health_events(self, old: dict, new: dict) -> None:
+        # log changes of state only, so a fault is one line, not one a poll
+        def changed(key):
+            return old.get(key) != new.get(key)
+        if new["panel"] == "failed" and changed("panel"):
+            event("board", "Panel driver failed to start (memory or wiring): nothing is being drawn", "error")
+        if changed("sensor") and old:
+            msgs = {"uart ok": "Presence sensor connected", "uart no data": "Presence sensor not answering (check its TX/RX wires and 5 V)"}
+            if new["sensor"] in msgs:
+                event("board", msgs[new["sensor"]], "info" if new["sensor"] == "uart ok" else "warn")
+        if new["sensor_fw"] and changed("sensor_fw"):
+            event("board", f"Presence sensor firmware {new['sensor_fw']}")
+        state = power_state(new)
+        if state != self.power_state and state:
+            self.power_state = state
+            level = "info" if state == "ok" else "warn"
+            text = {"ok": "Panel power OK", "low": f"Panel supply low: {new['power']}",
+                    "dark": f"Panels drawing almost no current ({new['power']}) while they should be lit",
+                    "missing": "Power monitor not answering (check SDA/SCL and its power)"}[state]
+            event("board", text, level)
 
     def board_polled(self, new: dict) -> None:
         old = self.store.device
+        # frames per second since the last poll: proof the board is still drawing
+        try:
+            dt_ = new["last_seen"] - old["last_seen"]
+            new["fps"] = round((int(new["frames"]) - int(old["frames"])) / dt_, 1) if dt_ > 0 else old.get("fps")
+        except (KeyError, ValueError, TypeError):
+            new["fps"] = None
+        new["power_v"], new["power_a"] = parse_power(new.get("power", ""))
+        self.health_events(old, new)
         if not self.board_online:
             self.board_online = True
             gap = time.time() - old["last_seen"] if old else 0
@@ -124,6 +155,30 @@ def changed_keys(a, b, prefix="") -> list[str]:
             else:
                 out.append(f"{name} {x} -> {y}")
     return out
+
+
+def power_state(d: dict) -> str:
+    if not d.get("power"):
+        return ""
+    if d["power"] == "no answer":
+        return "missing"
+    v, a = d.get("power_v"), d.get("power_a")
+    if v is None:
+        return ""
+    if v < 4.6:
+        return "low"
+    try:
+        lit = d.get("panel") == "ok" and int(d.get("brightness") or 0) > 0
+    except ValueError:
+        lit = False
+    if lit and a is not None and a < 0.1:
+        return "dark"
+    return "ok"
+
+
+def parse_power(s: str) -> tuple[float | None, float | None]:
+    m = re.fullmatch(r"([\d.]+)V (-?[\d.]+)A", s or "")
+    return (float(m.group(1)), float(m.group(2))) if m else (None, None)
 
 
 def make_handler(app: App):
@@ -320,6 +375,14 @@ def make_handler(app: App):
                 return self.add_message()
             if path == "/api/firmware":
                 return self.upload_firmware()
+            if path == "/api/test-pattern":
+                try:
+                    secs = max(5, min(120, int(self.json_body().get("seconds", 15))))
+                except (ValueError, TypeError):
+                    return self.send(400, {"error": "seconds"})
+                app.store.test = {"id": secrets.token_hex(4), "seconds": secs, "until": time.time() + secs + 10}
+                event("activity", f"Test pattern for {secs} s", who=self.who())
+                return self.send(200, {"ok": True, "seconds": secs})
             self.send(404, {"error": "not found"})
 
         def do_PUT(self):
@@ -376,6 +439,13 @@ def make_handler(app: App):
                 "presence_sensor": h.get("X-Device-Presence", "") != "",
                 "presence": presence, "last_presence": app.store.last_presence,
                 "ota": h.get("X-Device-Ota", ""),
+                "panel": h.get("X-Device-Panel", ""), "panel_size": h.get("X-Device-Panel-Size", ""),
+                "frames": h.get("X-Device-Frames", ""), "brightness": h.get("X-Device-Brightness", ""),
+                "psram": h.get("X-Device-Psram", ""), "test": h.get("X-Device-Test", "") == "on",
+                "power": h.get("X-Device-Power", ""),
+                "sensor": h.get("X-Device-Sensor", ""), "sensor_fw": h.get("X-Device-Sensor-Fw", ""),
+                "target": h.get("X-Device-Target", ""), "target_cm": h.get("X-Device-Target-Cm", ""),
+                "target_energy": h.get("X-Device-Target-Energy", ""),
             }
             app.board_polled(dev)
             app.store.device = dev

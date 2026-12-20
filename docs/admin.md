@@ -56,3 +56,17 @@ The **Logs** tab has three lists, newest first:
 Files are `/var/lib/led-display/logs/<kind>-<date>.jsonl`: only events are written
 (never the board's polls), so the SD card sees a few small writes an hour. Old days
 are deleted automatically. Code: `pi/ledserver/eventlog.py`.
+## Health tab
+
+- **Board**: online, IP, firmware, Wi-Fi signal, uptime, free memory.
+- **Panels**: driver started or failed, frames a second (proof it's still
+  drawing), size, brightness (and night mode), what's showing, free PSRAM.
+  **Show test pattern** shows 15 s of borders (left panel red, right green),
+  colour bars and a moving line. The board can't see its LEDs, so "lit" needs the
+  power monitor or eyes.
+- **Power** (INA226 fitted): volts, amps, watts of the 5 V feed.
+- **Presence sensor**: not fitted / OUT pin only / connected / not answering,
+  its firmware, moving or still, distance (with a 0 to 6 m bar), when it last
+  saw someone, and whether it wakes night mode.
+
+Needs firmware 0.3.0 or later: older firmware just shows the Board section.

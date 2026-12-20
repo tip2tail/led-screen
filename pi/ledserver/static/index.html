@@ -113,7 +113,18 @@
     </div>
 
     <div class="tab" id="tab-health" hidden>
+      <h2>Board</h2>
       <dl id="health" class="kv"></dl>
+      <h2>Panels</h2>
+      <dl id="health-panels" class="kv"></dl>
+      <p class="muted">The board can't see its own LEDs. "Drawing" means the panel driver started and frames are going out. Proof they're lit comes from the power monitor (current drawn), or from the test pattern seen by eye or camera.</p>
+      <p><button type="button" id="test-pattern">Show test pattern</button> <span class="saved" id="test-result" aria-live="polite"></span></p>
+      <p class="muted">Each panel gets a coloured border (left red, right green), eight colour bars and a moving white line, for 15 seconds. Missing colours or rows point to a loose ribbon cable.</p>
+      <h2>Power</h2>
+      <dl id="health-power" class="kv"></dl>
+      <h2>Presence sensor</h2>
+      <dl id="health-presence" class="kv"></dl>
+      <div class="radar" id="radar" hidden><div class="radar-bar"><span id="radar-dot"></span></div><div class="radar-scale"><span>0 m</span><span>3 m</span><span>6 m</span></div></div>
       <h2>Modules</h2>
       <ul id="module-status" class="list"></ul>
     </div>

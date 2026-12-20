@@ -1,0 +1,20 @@
+# Backlog
+
+Queued by Mark on 20 December 2026, to do after the health visibility work.
+
+1. **See what the board is served**: a Health view of the exact JSON the Pi
+   sent the board on its last poll (and the request headers it sent).
+2. **Liveness history**: keep the board's polls, Wi-Fi signal, and INA226
+   voltage/current over time and draw graphs (hours to days), plus a missed-poll
+   timeline.
+3. **Reset**: buttons to restart the board (via the feed, like the test pattern)
+   and the Pi server; maybe restart the Pi.
+4. **Wi-Fi setup without a rebuild**: if the board can't join Wi-Fi, it starts
+   its own access point with a captive web page to choose the network and enter
+   the password, saved in flash (NVS). Then `secrets.h` only holds defaults.
+
+Also open:
+- Trains module (needs a Realtime Trains API token).
+- Plane route lookup (where a plane overhead is flying from and to).
+- Test on the real panels, the LD2410C serial link and the INA226 when they arrive.
+- Optional BH1750 light sensor on the same I2C bus for automatic brightness.

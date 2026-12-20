@@ -81,6 +81,10 @@ class Scheduler:
         if s["ota"]["auto"] and fw.get("version"):
             device["fw_version"] = fw["version"]
             device["fw_url"] = "/device/firmware.bin"
+        test = self.store.test
+        if test and test["until"] > time.time():
+            device["test_id"] = test["id"]
+            device["test_seconds"] = test["seconds"]
         feed["device"] = device
         self.store.current = {"key": pick["key"], "feed": feed, "night": night, "at": time.time()}
         return feed

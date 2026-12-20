@@ -8,6 +8,7 @@
 #include <ESP32-HUB75-MatrixPanel-I2S-DMA.h>
 #include <HTTPClient.h>
 #include <HTTPUpdate.h>
+#include <Wire.h>
 #include <WiFi.h>
 #include <time.h>
 
@@ -29,6 +30,28 @@
 #ifndef PRESENCE_PIN
 #define PRESENCE_PIN -1
 #endif
+// Optional LD2410C UART (256000 baud) for link status, firmware, distance.
+// RX = the ESP32 pin wired to the sensor's TX. -1 = not wired.
+#ifndef PRESENCE_UART_RX
+#define PRESENCE_UART_RX -1
+#endif
+#ifndef PRESENCE_UART_TX
+#define PRESENCE_UART_TX -1
+#endif
+// Optional INA226 power monitor (I2C) in the 5 V feed to the panels: voltage and
+// current. Current is the real proof the panels are lit. -1 = not fitted.
+#ifndef INA226_SDA
+#define INA226_SDA -1
+#endif
+#ifndef INA226_SCL
+#define INA226_SCL -1
+#endif
+#ifndef INA226_ADDR
+#define INA226_ADDR 0x40
+#endif
+#ifndef INA226_SHUNT_MOHM
+#define INA226_SHUNT_MOHM 10  // R010 shunt: reads up to 8.19 A
+#endif
 #ifndef DEVICE_TOKEN
 #error "Add DEVICE_TOKEN to include/secrets.h (on the Pi: led-display device-token)"
 #endif
@@ -40,6 +63,134 @@ static const uint32_t kOfflineMs = 30000;  // show the fallback screen after thi
 static HUB75_I2S_CFG::i2s_pins kPins = {4, 5, 6, 7, 15, 16, 18, 8, 9, 10, 11, 13, 14, 12};
 
 static MatrixPanel_I2S_DMA* panel = nullptr;
+static volatile bool presenceSeen = false;  // latched until the next poll
+static bool panelOk = false;      // begin() succeeded: DMA buffers allocated, output running
+static uint32_t frames = 0;       // frames drawn and flipped since boot
+static uint8_t brightnessNow = BRIGHTNESS_MAX;
+
+static void setBrightness(uint8_t b) {
+  brightnessNow = b;
+  if (panelOk) panel->setBrightness8(b);
+}
+
+// ---- test pattern (started from the admin) -----------------------------------
+static String testId = "";
+static uint32_t testUntil = 0;
+
+static void drawTestPattern(uint32_t now) {
+  // Per panel: a coloured border (panel 1 red, panel 2 green), eight colour bars,
+  // a white sweep line, and 1 or 2 dots top-left so you can tell them apart.
+  static const uint8_t bars[8][3] = {{255,255,255},{255,255,0},{0,255,255},{0,255,0},
+                                     {255,0,255},{255,0,0},{0,0,255},{40,40,40}};
+  int sweep = (now / 20) % (PANEL_RES_X * PANEL_CHAIN);
+  for (int x = 0; x < PANEL_RES_X * PANEL_CHAIN; x++) {
+    int p = x / PANEL_RES_X, lx = x % PANEL_RES_X;
+    const uint8_t* c = bars[lx * 8 / PANEL_RES_X];
+    for (int y = 0; y < PANEL_RES_Y; y++) {
+      bool border = lx == 0 || lx == PANEL_RES_X - 1 || y == 0 || y == PANEL_RES_Y - 1;
+      if (border) panel->drawPixelRGB888(x, y, p ? 0 : 255, p ? 255 : 0, 0);
+      else if (x == sweep) panel->drawPixelRGB888(x, y, 255, 255, 255);
+      else if (y < 8 && lx >= 3 && lx < 3 + 4 * (p + 1) && (lx - 3) % 4 < 2 && y >= 3 && y < 5)
+        panel->drawPixelRGB888(x, y, 255, 255, 255);
+      else panel->drawPixelRGB888(x, y, c[0], c[1], c[2]);
+    }
+  }
+}
+
+// ---- INA226 power monitor ------------------------------------------------------
+#if INA226_SDA >= 0
+static bool inaOk = false;
+
+static bool inaWrite(uint8_t reg, uint16_t v) {
+  Wire.beginTransmission(INA226_ADDR);
+  Wire.write(reg); Wire.write(v >> 8); Wire.write(v & 0xFF);
+  return Wire.endTransmission() == 0;
+}
+
+static bool inaRead(uint8_t reg, int16_t& v) {
+  Wire.beginTransmission(INA226_ADDR);
+  Wire.write(reg);
+  if (Wire.endTransmission(false) != 0 || Wire.requestFrom(INA226_ADDR, 2) != 2) return false;
+  v = int16_t(Wire.read() << 8 | Wire.read());
+  return true;
+}
+
+static void inaBegin() {
+  Wire.begin(INA226_SDA, INA226_SCL, 100000);
+  // average 16 samples, 1.1 ms conversions, shunt and bus continuous
+  inaOk = inaWrite(0x00, 0x4527);
+}
+
+// "5.03V 2.41A", or "" if the chip doesn't answer
+static String inaReading() {
+  int16_t bus, shunt;
+  if (!inaOk) inaBegin();
+  if (!inaOk || !inaRead(0x02, bus) || !inaRead(0x01, shunt)) { inaOk = false; return ""; }
+  float volts = uint16_t(bus) * 0.00125f;                       // 1.25 mV per bit
+  float amps = shunt * 2.5e-6f / (INA226_SHUNT_MOHM / 1000.0f);  // 2.5 uV per bit
+  char s[24];
+  snprintf(s, sizeof s, "%.2fV %.2fA", volts, amps);
+  return s;
+}
+#endif
+
+// ---- LD2410C over UART ---------------------------------------------------------
+#if PRESENCE_UART_RX >= 0
+struct Radar {
+  uint32_t lastFrame = 0;   // millis() of the last valid report frame
+  uint8_t state = 0;        // 0 none, 1 moving, 2 still, 3 both
+  uint16_t moveCm = 0, stillCm = 0;
+  uint8_t moveEnergy = 0, stillEnergy = 0;
+  String fw = "";
+  uint8_t buf[64];
+  uint8_t len = 0;
+} radar;
+
+static void radarSend(const uint8_t* cmd, size_t n) {
+  static const uint8_t head[4] = {0xFD, 0xFC, 0xFB, 0xFA}, tail[4] = {0x04, 0x03, 0x02, 0x01};
+  uint8_t l[2] = {uint8_t(n), 0};
+  Serial1.write(head, 4); Serial1.write(l, 2); Serial1.write(cmd, n); Serial1.write(tail, 4);
+}
+
+static void radarAskFirmware() {
+  static const uint8_t enable[] = {0xFF, 0x00, 0x01, 0x00}, readFw[] = {0xA0, 0x00}, end[] = {0xFE, 0x00};
+  radarSend(enable, sizeof enable); delay(50);
+  radarSend(readFw, sizeof readFw); delay(50);
+  radarSend(end, sizeof end);
+}
+
+static void radarFrame(const uint8_t* f, uint8_t n) {
+  if (n >= 4 + 2 + 13 && f[0] == 0xF4 && f[6] == 0x02 && f[7] == 0xAA) {  // basic report
+    const uint8_t* d = f + 8;
+    radar.state = d[0];
+    radar.moveCm = d[1] | d[2] << 8; radar.moveEnergy = d[3];
+    radar.stillCm = d[4] | d[5] << 8; radar.stillEnergy = d[6];
+    radar.lastFrame = millis();
+    if (radar.state) presenceSeen = true;
+  } else if (n >= 22 && f[0] == 0xFD && f[6] == 0xA0 && f[7] == 0x01 && f[8] == 0 && f[9] == 0) {
+    // ack for "read firmware": type(2) major(2) minor(4)
+    char v[24];
+    snprintf(v, sizeof v, "V%u.%02u.%08lX", f[13], f[12], (unsigned long)(f[14] | f[15] << 8 | f[16] << 16 | (uint32_t)f[17] << 24));
+    radar.fw = v;
+  }
+}
+
+static void radarPoll() {
+  while (Serial1.available()) {
+    uint8_t b = Serial1.read();
+    if (radar.len == 0 && b != 0xF4 && b != 0xFD) continue;  // wait for a frame header
+    if (radar.len < sizeof radar.buf) radar.buf[radar.len++] = b;
+    if (radar.len == 6) {  // header + length known
+      uint16_t l = radar.buf[4] | radar.buf[5] << 8;
+      if (l + 10 > sizeof radar.buf) { radar.len = 0; continue; }
+    }
+    if (radar.len >= 6) {
+      uint16_t total = (radar.buf[4] | radar.buf[5] << 8) + 10;
+      if (radar.len >= total) { radarFrame(radar.buf, radar.len); radar.len = 0; }
+    }
+  }
+}
+#endif
 
 class PanelCanvas : public led::Canvas {
  public:
@@ -72,7 +223,6 @@ static String lastBody;
 static bool feedHasClock = false;
 static uint32_t lastFeedOk = 0;     // millis() of the last good poll
 static bool offline = false;        // showing the local fallback screen
-static volatile bool presenceSeen = false;
 static String otaStatus = "";       // reported to the Pi as X-Device-Ota
 static String otaFailedVersion = "";
 static uint32_t otaFailedAt = 0;
@@ -102,7 +252,7 @@ static void showOffline() {
     led::applyField(screen, "headline", "No Wi-Fi");
     led::applyField(screen, "lines.0", "Trying " WIFI_SSID);
   }
-  panel->setBrightness8(BRIGHTNESS_MAX / 4);
+  setBrightness(BRIGHTNESS_MAX / 4);
 }
 
 static void doOta(const String& version, const String& path) {
@@ -112,8 +262,10 @@ static void doOta(const String& version, const String& path) {
   led::applyField(screen, "label", "UPDATING");
   led::applyField(screen, "headline", ("Firmware " + version).c_str());
   led::applyField(screen, "lines.0", "Please wait, don't unplug");
-  renderer.render(canvas, screen, millis());
-  panel->flipDMABuffer();
+  if (panelOk) {
+    renderer.render(canvas, screen, millis());
+    panel->flipDMABuffer();
+  }
 
   WiFiClient client;
   httpUpdate.rebootOnUpdate(true);
@@ -144,8 +296,33 @@ static void pollFeed() {
   http.addHeader("X-Device-Uptime", String(millis() / 1000));
   http.addHeader("X-Device-Heap", String(ESP.getFreeHeap()));
   if (otaStatus.length()) http.addHeader("X-Device-Ota", otaStatus);
-#if PRESENCE_PIN >= 0
+  // Panel health: what the board can know. It can't see light, so "ok" means the
+  // driver started and frames are being sent to the panels.
+  http.addHeader("X-Device-Panel", panelOk ? "ok" : "failed");
+  http.addHeader("X-Device-Panel-Size", String(PANEL_RES_X * PANEL_CHAIN) + "x" + String(PANEL_RES_Y) + " (" + String(PANEL_CHAIN) + " panels)");
+  http.addHeader("X-Device-Frames", String(frames));
+  http.addHeader("X-Device-Brightness", String(brightnessNow));
+  http.addHeader("X-Device-Psram", String(ESP.getFreePsram()));
+  if (testUntil) http.addHeader("X-Device-Test", "on");
+#if INA226_SDA >= 0
+  String power = inaReading();
+  http.addHeader("X-Device-Power", power.length() ? power : String("no answer"));
+#endif
+#if PRESENCE_UART_RX >= 0
+  bool linked = radar.lastFrame && millis() - radar.lastFrame < 5000;
+  http.addHeader("X-Device-Sensor", linked ? "uart ok" : "uart no data");
+  if (radar.fw.length()) http.addHeader("X-Device-Sensor-Fw", radar.fw);
+  if (linked) {
+    http.addHeader("X-Device-Target", String(radar.state));
+    http.addHeader("X-Device-Target-Cm", String(radar.moveCm) + "," + String(radar.stillCm));
+    http.addHeader("X-Device-Target-Energy", String(radar.moveEnergy) + "," + String(radar.stillEnergy));
+  }
   http.addHeader("X-Device-Presence", presenceSeen ? "1" : "0");
+#elif PRESENCE_PIN >= 0
+  http.addHeader("X-Device-Sensor", "gpio");
+  http.addHeader("X-Device-Presence", presenceSeen ? "1" : "0");
+#else
+  http.addHeader("X-Device-Sensor", "none");
 #endif
   int code = http.GET();
   if (code == 200) {
@@ -162,7 +339,14 @@ static void pollFeed() {
         feedHasClock = doc["clock"].is<const char*>();
         JsonVariantConst dev = doc["device"];
         int b = dev["brightness"] | int(BRIGHTNESS_MAX);
-        panel->setBrightness8(uint8_t(constrain(b, 0, BRIGHTNESS_MAX)));
+        setBrightness(uint8_t(constrain(b, 0, BRIGHTNESS_MAX)));
+        const char* tid = dev["test_id"] | "";
+        if (*tid && testId != tid) {  // the admin pressed "Show test pattern"
+          testId = tid;
+          int secs = dev["test_seconds"] | 15;
+          testUntil = millis() + uint32_t(constrain(secs, 1, 120)) * 1000;
+          if (!testUntil) testUntil = 1;
+        }
         const char* fw = dev["fw_version"] | "";
         const char* fwUrl = dev["fw_url"] | "";
         if (*fw && *fwUrl && strcmp(fw, FW_VERSION) != 0) {
@@ -210,9 +394,19 @@ void setup() {
   cfg.double_buff = true;  // draw off-screen, then flip: no tearing while scrolling
   cfg.clkphase = false;
   panel = new MatrixPanel_I2S_DMA(cfg);
-  if (!panel->begin()) Serial.println("panel: begin() failed (check PSRAM / pins)");
-  panel->setBrightness8(BRIGHTNESS_MAX);
-  panel->clearScreen();
+  panelOk = panel->begin();
+  if (!panelOk) Serial.println("panel: begin() failed (check PSRAM / pins)");
+  setBrightness(BRIGHTNESS_MAX);
+  if (panelOk) panel->clearScreen();
+
+#if PRESENCE_UART_RX >= 0
+  Serial1.begin(256000, SERIAL_8N1, PRESENCE_UART_RX, PRESENCE_UART_TX);
+  delay(100);
+  radarAskFirmware();
+#endif
+#if INA226_SDA >= 0
+  inaBegin();
+#endif
 
   led::resetScreen(screen);
   led::applyField(screen, "label", "CONNECTING");
@@ -231,6 +425,11 @@ void loop() {
 #if PRESENCE_PIN >= 0
   if (digitalRead(PRESENCE_PIN)) presenceSeen = true;  // latched until the next poll
 #endif
+#if PRESENCE_UART_RX >= 0
+  radarPoll();
+  static uint32_t lastFwAsk = 0;
+  if (!radar.fw.length() && now - lastFwAsk > 30000) { lastFwAsk = now; radarAskFirmware(); }
+#endif
 
   if (now - lastPoll > kPollMs || lastPoll == 0) {
     lastPoll = now;
@@ -239,8 +438,16 @@ void loop() {
   }
   if (now - lastFrame >= 33) {  // ~30 fps
     lastFrame = now;
-    updateClock();
-    renderer.render(canvas, screen, now);
-    panel->flipDMABuffer();
+    if (panelOk) {
+      if (testUntil && int32_t(now - testUntil) >= 0) { testUntil = 0; lastBody = ""; }
+      if (testUntil) {
+        drawTestPattern(now);
+      } else {
+        updateClock();
+        renderer.render(canvas, screen, now);
+      }
+      panel->flipDMABuffer();
+      frames++;
+    }
   }
 }

@@ -98,3 +98,47 @@ Then uncomment `-DPRESENCE_PIN=17` in `platformio.ini` ([firmware.md](firmware.m
 Mount it behind the case with nothing metal in front; the acrylic is fine.
 Its range and sensitivity can be tuned with HLKRadarTool (Bluetooth) if it
 wakes for the wrong things.
+
+## Health sensors (optional, arriving 22 December 2026)
+
+Both are switched on by uncommenting build flags in `platformio.ini`, then
+`.\tools\deploy-firmware.ps1` (bump `FW_VERSION`) so the board updates itself.
+
+### HLK-LD2410C presence radar: serial link
+
+The OUT pin alone says "someone / nobody". Wiring its serial port too lets the
+admin show whether the sensor is connected, its firmware, moving or still, and
+the distance.
+
+| LD2410C | ESP32-S3 |
+|---|---|
+| VCC | 5 V |
+| GND | GND |
+| OUT | GPIO 17 (`-DPRESENCE_PIN=17`) |
+| TX | GPIO 38 (`-DPRESENCE_UART_RX=38`) |
+| RX | GPIO 39 (`-DPRESENCE_UART_TX=39`) |
+
+256000 baud, 3.3 V logic on TX/RX. The firmware reads the sensor's basic reports
+and asks for its firmware version at start-up (and every 30 s until it answers).
+Untested until the sensor arrives.
+
+### INA226 power monitor: is power reaching the panels?
+
+The board can't see its own LEDs. Current drawn from the 5 V feed is the proof
+they're lit (a dark panel draws a fraction of an amp; a lit one, amps).
+Module: the red board with screw terminals sold as "20 A" INA226.
+
+- **Power side**: put the module's IN+/IN- screw terminals in series with the
+  **+5 V wire to the panels** (supply + to IN+, IN- to the panels' +5 V). GND
+  stays as it is. VBUS (if the board has the pin) to IN- so it reads the
+  panels' voltage.
+- **Logic side**: VCC 3.3 V, GND, SDA GPIO 1, SCL GPIO 2 (`-DINA226_SDA=1
+  -DINA226_SCL=2`). Default I2C address 0x40 (A0/A1 to GND).
+- **Shunt value**: read the marking on the big flat resistor. `R002` = 2 mOhm
+  (`-DINA226_SHUNT_MOHM=2`, reads to about 40 A), `R010` = 10 mOhm (the
+  default, reads to 8.19 A, enough for 36 W at 5 V but close). A blue module
+  marked `R100` (0.1 Ohm) only reads to 0.8 A: don't use it here.
+
+The Health tab shows volts, amps and watts, and the board log records "supply
+low" (under 4.6 V) and "panels drawing almost nothing while they should be lit"
+(under 0.1 A with the panels on).

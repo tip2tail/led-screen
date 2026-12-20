@@ -47,3 +47,12 @@ table.logs td, table.logs th { text-align: left; padding: .3em .5em; border-bott
 table.logs td:first-child { white-space: nowrap; color: #9a9a9a; }
 tr.lvl-warn td:nth-child(2) { color: #ffb74d; }
 tr.lvl-error td:nth-child(2), tr.lvl-error td:nth-child(3) { color: #ff6b6b; }
+
+.radar { margin: .5em 0 1em; max-width: 420px; }
+.radar-bar { position: relative; height: 14px; border-radius: 7px; background: linear-gradient(90deg, #1b3a1b, #222); border: 1px solid #333; }
+#radar-dot { position: absolute; top: 1px; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; background: #4caf50; transition: left .5s; }
+#radar-dot.still { background: #ffb74d; }
+.radar-scale { display: flex; justify-content: space-between; font-size: .8em; color: #9a9a9a; }
+
+.list li .chip { flex: none; }
+

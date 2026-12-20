@@ -94,6 +94,7 @@ class Store:
         state = self._load("state.json")
         self.messages: list[dict] = state.get("messages", [])
         self.device: dict = {}          # health reported by the board
+        self.test: dict = {}            # test pattern request: id, seconds, until
         self.last_presence = 0.0        # epoch seconds the sensor last saw someone
         self.module_status: dict = {}   # name -> {"ok": bool, "at": t, "error": str}
         self.current: dict = {}         # the screen the board was last sent
