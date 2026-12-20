@@ -375,5 +375,6 @@ $('#fw-form').onsubmit = async e => {
   } catch (err) { $('#fw-result').textContent = 'Error: ' + err.message; }
 };
 
+for (const c of $$('input[type=checkbox]')) c.setAttribute('role', 'switch');
 refresh();
 setInterval(refresh, 2000);

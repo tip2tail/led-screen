@@ -86,7 +86,7 @@
         <details class="card mod" data-mod="clock">
           <summary><span class="t">Idle board</span><span class="sum"></span></summary>
           <div class="body">
-            <label class="check"><input type="checkbox" data-k="modules.clock.enabled"> On</label>
+            <label class="check"><input type="checkbox" data-k="modules.clock.enabled"> Show this screen</label>
             <p class="muted">The everyday screen: the date or the next F1 countdown, with the weather.</p>
             <p class="status"></p>
           </div>
@@ -95,7 +95,7 @@
         <details class="card mod" data-mod="weather">
           <summary><span class="t">Weather</span><span class="sum"></span></summary>
           <div class="body">
-            <label class="check"><input type="checkbox" data-k="modules.weather.enabled"> On</label>
+            <label class="check"><input type="checkbox" data-k="modules.weather.enabled"> Show this screen</label>
             <p class="muted">Source: Open-Meteo (free, no key).</p>
             <p class="status"></p>
           </div>
@@ -104,7 +104,7 @@
         <details class="card mod" data-mod="f1">
           <summary><span class="t">Formula 1</span><span class="sum"></span></summary>
           <div class="body">
-            <label class="check"><input type="checkbox" data-k="modules.f1.enabled"> On</label>
+            <label class="check"><input type="checkbox" data-k="modules.f1.enabled"> Show this screen</label>
             <label>Alert this many minutes before a session <input type="number" min="0" max="120" data-k="modules.f1.alert_minutes"></label>
             <p class="muted">Source: OpenF1 (free, no key).</p>
             <p class="status"></p>
@@ -114,7 +114,7 @@
         <details class="card mod" data-mod="planes">
           <summary><span class="t">Planes overhead</span><span class="sum"></span></summary>
           <div class="body">
-            <label class="check"><input type="checkbox" data-k="modules.planes.enabled"> On</label>
+            <label class="check"><input type="checkbox" data-k="modules.planes.enabled"> Show this screen</label>
             <div class="row">
               <label>Radius (km) <input type="number" step="0.1" min="0.5" max="30" data-k="modules.planes.radius_km"></label>
               <label>Below (ft) <input type="number" min="1000" max="45000" step="500" data-k="modules.planes.max_alt_ft"></label>
@@ -128,7 +128,7 @@
         <details class="card mod" data-mod="bins">
           <summary><span class="t">Bin day</span><span class="sum"></span></summary>
           <div class="body">
-            <label class="check"><input type="checkbox" data-k="modules.bins.enabled"> On</label>
+            <label class="check"><input type="checkbox" data-k="modules.bins.enabled"> Show this screen</label>
             <label>Remind the evening before from <input type="time" data-k="modules.bins.remind_from"></label>
             <table class="rows"><thead><tr><th>Bin</th><th>Colour</th><th>A collection date</th><th>Every (days)</th><th></th></tr></thead><tbody id="bins"></tbody></table>
             <button type="button" id="add-bin" class="quiet">Add bin</button>
@@ -142,7 +142,7 @@
         <details class="card mod" data-mod="flights">
           <summary><span class="t">Next flight</span><span class="sum"></span></summary>
           <div class="body">
-            <label class="check"><input type="checkbox" data-k="modules.flights.enabled"> On: count down to my next flight</label>
+            <label class="check"><input type="checkbox" data-k="modules.flights.enabled"> Count down to my next flight</label>
             <table class="rows"><thead><tr><th>Flight (e.g. U2 6807)</th><th>Date</th><th>Departs (local)</th><th>Note</th><th></th></tr></thead><tbody id="flights"></tbody></table>
             <button type="button" id="add-flight" class="quiet">Add flight</button>
             <ul id="flights-info" class="list"></ul>
@@ -155,7 +155,7 @@
         <details class="card mod" data-mod="holidays">
           <summary><span class="t">Next holiday</span><span class="sum"></span></summary>
           <div class="body">
-            <label class="check"><input type="checkbox" data-k="modules.holidays.enabled"> On: count down to holidays</label>
+            <label class="check"><input type="checkbox" data-k="modules.holidays.enabled"> Count down to holidays</label>
             <label>How many upcoming holidays to show <input type="number" min="1" max="4" data-k="modules.holidays.show"></label>
             <table class="rows"><thead><tr><th>Name</th><th>Type</th><th>From</th><th>To</th><th></th></tr></thead><tbody id="holidays"></tbody></table>
             <button type="button" id="add-holiday" class="quiet">Add holiday</button>
@@ -167,7 +167,7 @@
         <details class="card mod" data-mod="trains">
           <summary><span class="t">Trains</span><span class="sum"></span></summary>
           <div class="body">
-            <label class="check"><input type="checkbox" data-k="modules.trains.enabled"> On</label>
+            <label class="check"><input type="checkbox" data-k="modules.trains.enabled"> Show this screen</label>
             <div class="row"><label>Station code <input data-k="modules.trains.station" maxlength="3"></label></div>
             <p class="muted">Not written yet: it needs the Realtime Trains key below to build and test against.</p>
             <div class="key" data-key="rtt"></div>
