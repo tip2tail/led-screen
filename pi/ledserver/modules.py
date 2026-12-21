@@ -364,8 +364,8 @@ class Trains(Module):
     The saved key is a long-life refresh token; it's swapped for a short-life
     access token (about 20 minutes) only when the last one runs out. Limits on a
     personal key: 10 a minute, 100 an hour, 1000 a day. This polls every 2
-    minutes between 06:00 and midnight only, about 30 calls an hour and 600 a day
-    including token refreshes, and stops for the day at a cap (default 800).
+    minutes while trains are due and every 15 when the next 2 hours are empty,
+    and stops for the day at a cap (default 800).
     """
     name = "trains"
     interval = 120
@@ -375,6 +375,7 @@ class Trains(Module):
         super().__init__(store, registry)
         self.token, self.token_until, self.entitlements = "", 0.0, []
         self.calls = {"day": "", "n": 0}
+        self.units: dict[str, dict] = {}  # service uid -> {"units": [...], "at": time}
 
     def _count(self) -> None:
         today = dt.date.today().isoformat()
@@ -420,15 +421,91 @@ class Trains(Module):
 
     def fetch(self):
         now = local_now()
-        if now.hour < 6:  # nothing worth showing overnight: save the calls
-            self.data = {"services": [], "at": time.time(), "quiet": True}
+        q = self.quiet_until(now)
+        if q:  # the quiet hours set in the card: no calls until they end
+            self.data = {**(self.data or {}), "services": [], "quiet": True}
+            self.interval = max(60, (q - now).total_seconds())
             return
         code = (self.cfg().get("station") or "FLD").upper()
         tok = self.access_token()
         d = self._get(f"/gb-nr/location?code={urllib.parse.quote(code)}&timeWindow=120&detailed=true", tok)
-        self.data = {"services": [self.parse(s) for s in d.get("services") or []],
+        services = [self.parse(s) for s in d.get("services") or []]
+        self.lookup_units(services, now, tok)
+        for s in services:
+            s["units"] = self.units.get(s["uid"], {}).get("units", [])
+        self.data = {"services": services,
                      "station": (d.get("query", {}).get("location") or {}).get("description", code),
                      "detailed": bool(d.get("query", {}).get("detailed")), "at": time.time()}
+        self.refresh_stations(tok)
+        # every 2 minutes while trains are due; every 15 when the next 2 hours are empty (overnight)
+        self.interval = 120 if services else 900
+
+    def quiet_until(self, now: dt.datetime) -> dt.datetime | None:
+        c = self.cfg()
+        try:
+            f = dt.time.fromisoformat(c.get("quiet_from") or "01:00")
+            u = dt.time.fromisoformat(c.get("quiet_until") or "05:30")
+        except ValueError:
+            return None
+        if f == u:
+            return None
+        t = now.time()
+        inside = f <= t < u if f < u else (t >= f or t < u)
+        if not inside:
+            return None
+        end = dt.datetime.combine(now.date(), u, now.tzinfo)
+        return end if end > now else end + dt.timedelta(days=1)
+
+    def lookup_units(self, services: list[dict], now: dt.datetime, tok: str) -> None:
+        # Unit numbers sit on the service, not the station list: ask for at most two
+        # trains due in the next 45 minutes, once each (again after 15 minutes if
+        # nothing was allocated yet). Needs allowAllocationsPassenger on the key.
+        if not any("Allocation" in e for e in self.entitlements):
+            return
+        cutoff = time.time() - 6 * 3600
+        self.units = {k: v for k, v in self.units.items() if v["at"] > cutoff}
+        asked = 0
+        for s in services:
+            try:
+                when = dt.datetime.fromisoformat(s["real"] or s["sched"]).replace(tzinfo=now.tzinfo)
+            except ValueError:
+                continue
+            if not s["uid"] or not (now - dt.timedelta(minutes=2) <= when <= now + dt.timedelta(minutes=45)):
+                continue
+            got = self.units.get(s["uid"])
+            if got and (got["units"] or time.time() - got["at"] < 900):
+                continue
+            if asked >= 2:
+                break
+            asked += 1
+            try:
+                d = self._get(f"/gb-nr/service?uniqueIdentity={urllib.parse.quote(s['uid'])}&detailed=true", tok)
+            except RuntimeError:
+                raise
+            except Exception:
+                continue
+            units = []
+            for a in (d.get("service") or {}).get("allocationData") or []:
+                for item in a.get("allocationItems") or []:
+                    if item.get("identity") and not item.get("identitySuppressed"):
+                        units.append(str(item["identity"]))
+            self.units[s["uid"]] = {"units": units[:4], "at": time.time()}
+
+    def refresh_stations(self, tok: str) -> None:
+        # The station list for the admin's search: weekly, one call
+        p = self.store.dir / "stations.json"
+        try:
+            if time.time() - p.stat().st_mtime < 7 * 86400:
+                return
+        except OSError:
+            pass
+        try:
+            d = self._get("/data/stops", tok)
+        except Exception:
+            return
+        stops = sorted({(s["shortCode"], s["description"]) for s in d.get("stops", []) if s.get("shortCode")}, key=lambda x: x[1])
+        if stops:
+            p.write_text(json.dumps(stops))
 
     @staticmethod
     def parse(s: dict) -> dict:
@@ -448,21 +525,16 @@ class Trains(Module):
         plat = loc.get("platform")
         if isinstance(plat, dict):
             plat = plat.get("actual") or plat.get("planned") or plat.get("forecast") or ""
-        units = []
-        for a in s.get("allocation") or s.get("allocations") or []:  # only with an allocation entitlement
-            for v in (a.get("vehicles") or a.get("components") or []):
-                n = v.get("identity") or v.get("number") or v.get("vehicleIdentity")
-                if n:
-                    units.append(str(n))
-            if a.get("identity") and not units:
-                units.append(str(a["identity"]))
+        units: list[str] = []
+
         o = (s.get("origin") or [{}])[0].get("location", {}).get("description", "")
         dst = (s.get("destination") or [{}])[-1].get("location", {}).get("description", "")
         return {
+            "uid": m.get("uniqueIdentity", ""),
             "sched": sched, "real": real, "cancelled": bool(side.get("isCancelled")),
             "passing": t.get("displayAs") == "PASS" or not dep and not arr,
             "passenger": bool(m.get("inPassengerService", True)),
-            "operator": (m.get("operator") or {}).get("name", ""), "headcode": m.get("trainReportingIdentity", ""),
+            "operator": (m.get("operator") or {}).get("name") or (m.get("operator") or {}).get("code", ""), "headcode": m.get("trainReportingIdentity", ""),
             "origin": o, "dest": dst, "platform": str(plat or ""), "units": units[:4],
         }
 
@@ -485,11 +557,12 @@ class Trains(Module):
         out = []
         for s in (self.data or {}).get("services", []):
             try:
-                when = dt.datetime.fromisoformat(s["real"] or s["sched"])
+                sched = dt.datetime.fromisoformat(s["sched"]).replace(tzinfo=now.tzinfo)
+                real = dt.datetime.fromisoformat(s["real"]).replace(tzinfo=now.tzinfo) if s["real"] else sched
             except ValueError:
                 continue
-            if when.tzinfo is None:
-                when = when.replace(tzinfo=now.tzinfo)
+            # a forecast more than an hour early is stale data: use the timetable
+            when = real if real > sched - dt.timedelta(hours=1) else sched
             if when >= now - dt.timedelta(minutes=1):
                 out.append({**s, "when": when})
         return sorted(out, key=lambda s: s["when"])
@@ -497,32 +570,37 @@ class Trains(Module):
     def describe(self, s: dict) -> str:
         if s["passenger"] and not s["passing"]:
             return ascii_text(f"{self.hhmm(s['sched'])} {s['dest']}")
-        what = "Freight" if not s["passenger"] else "Passing"
-        return ascii_text(f"{self.hhmm(s['real'] or s['sched'])} {what} {s['headcode']}")
+        what = "Freight" if not s["passenger"] else "Pass"
+        return ascii_text(f"{self.hhmm(s['real'] or s['sched'])} {what} {s['headcode']} {s['dest']}")
 
     def screen(self, now: dt.datetime) -> dict | None:
+        # The next train of any kind (stopping, passing or freight), then the one after
         up = self.upcoming(now)
-        stops = [s for s in up if s["passenger"] and not s["passing"]]
-        if not stops:
+        if not up:
             return None
-        first = stops[0]
-        other = next((s for s in stops[1:] if s["dest"] != first["dest"]), stops[1] if len(stops) > 1 else None)
+        first = up[0]
         st, colour = self.status(first)
-        bits = [st] + ([f"Plat {first['platform']}"] if first["platform"] else []) + (["/".join(first["units"])] if first["units"] else [])
+        if first["passing"] or not first["passenger"]:
+            bits = [f"{first['operator']}", f"{first['origin']} > {first['dest']}" if first["origin"] else first["dest"]]
+            colour = "#ffd54f"
+        else:
+            bits = [st] + ([f"Plat {first['platform']}"] if first["platform"] else [])
+        if first["units"]:
+            bits.append("/".join(first["units"]))
         lines, cols = [ascii_text("  ".join(b for b in bits if b))], [colour]
-        if other:
-            st2, c2 = self.status(other)
-            lines.append(ascii_text(f"{self.hhmm(other['sched'])} {other['dest']} {st2}"))
-            cols.append(c2 if other["cancelled"] or "late" in st2 else "#9a9a9a")
+        if len(up) > 1:
+            nxt = up[1]
+            st2, c2 = self.status(nxt)
+            lines.append(self.describe(nxt) + (f" {st2}" if nxt["passenger"] and not nxt["passing"] and st2 != "On time" else ""))
+            cols.append(c2 if nxt["cancelled"] or "late" in st2 else "#9a9a9a")
         station = (self.data or {}).get("station", "")
-        return {"mode": "train", "layout": "standard", "label": ascii_text(f"TRAINS {station}".upper())[:23], "accent": "#1a237e",
+        return {"mode": "train", "icon": "br", "layout": "standard", "label": ascii_text(f"TRAINS {station}".upper())[:23], "accent": "#1a237e",
                 "headline": self.describe(first), "headline_color": "#ffffff", "lines": lines, "line_colors": cols}
-
     def passing_screen(self, s: dict) -> dict:
         freight = not s["passenger"]
         route = f"{s['origin']} > {s['dest']}" if s["origin"] else s["dest"]
         units = "/".join(s["units"])
-        return {"mode": "train", "layout": "standard", "label": "FREIGHT PASSING" if freight else "TRAIN PASSING",
+        return {"mode": "train", "icon": "br", "layout": "standard", "label": "FREIGHT PASSING" if freight else "TRAIN PASSING",
                 "accent": "#6d4c41" if freight else "#1a237e",
                 "headline": ascii_text(f"{s['headcode']} {s['operator']}".strip()), "headline_color": "#ffffff",
                 "lines": [ascii_text(route), ascii_text(f"Passing {self.hhmm(s['real'] or s['sched'])}" + (f"  {units}" if units else ""))],
@@ -543,7 +621,7 @@ class Trains(Module):
     def summary(self) -> dict:
         d = self.data or {}
         return {"calls_today": self.calls["n"] if self.calls["day"] == dt.date.today().isoformat() else 0,
-                "cap": int(self.cfg().get("daily_cap", 800)), "detailed": d.get("detailed", False),
+                "cap": int(self.cfg().get("daily_cap", 800)), "detailed": d.get("detailed", False), "quiet": d.get("quiet", False),
                 "entitlements": self.entitlements, "station": d.get("station", ""),
                 "services": [{k: v for k, v in s.items() if k != "when"} for s in self.upcoming(local_now())[:8]]}
 

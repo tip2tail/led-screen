@@ -361,6 +361,13 @@ def make_handler(app: App):
                 m = app.registry.get("flights")
                 view = m.track_view(local_now()) if m and m.enabled() else None
                 return self.send(200, {"flight": view})
+            if path == "/api/stations":  # [[code, name], ...] for the trains card's search
+                if not self.logged_in():
+                    return self.send(401, {"error": "login"})
+                try:
+                    return self.send(200, json.loads((app.store.dir / "stations.json").read_text()))
+                except (OSError, ValueError):
+                    return self.send(200, [])
             if path == "/api/logs":
                 if not self.logged_in():
                     return self.send(401, {"error": "login"})
@@ -621,7 +628,10 @@ def make_handler(app: App):
             elif key == "trains" and "trains" in app.registry:
                 screen = app.registry["trains"].screen(local_now())
                 if not screen:
-                    return self.send(400, {"error": "No departures loaded yet (switch Trains on and give it a minute)"})
+                    tm = app.registry["trains"]
+                    why = ("Trains is switched off" if not tm.enabled() else
+                           f"Nothing calling at {(tm.data or {}).get('station', 'the station')} in the next 2 hours" if tm.data else "Not loaded yet: give it a few seconds")
+                    return self.send(400, {"error": why})
             elif key in ("flights", "holidays") and key in app.registry:
                 m = app.registry[key]
                 now = local_now()

@@ -179,12 +179,20 @@
           <summary><span class="t">Trains</span><span class="sum"></span></summary>
           <div class="body">
             <label class="check"><input type="checkbox" data-k="modules.trains.enabled"> Show this screen</label>
-            <div class="row"><label>Station code <input data-k="modules.trains.station" maxlength="3"></label></div>
+            <div class="row">
+              <label>Station (type a code, or start typing a name to search) <input data-k="modules.trains.station" id="station-code" list="stations" maxlength="40" autocomplete="off"></label>
+              <label>Station name <input id="station-name" readonly tabindex="-1"></label>
+            </div>
+            <datalist id="stations"></datalist>
             <h3>Next trains</h3>
             <ul id="trains-list" class="list"></ul>
             <p class="muted" id="trains-info"></p>
             <p class="actions"><button type="button" class="preview-btn quiet" data-preview="trains">Preview on the display (30 s)</button> <span class="saved" aria-live="polite"></span></p>
-            <div class="row"><label>Daily call cap (RTT allows 1000) <input type="number" min="100" max="950" step="50" data-k="modules.trains.daily_cap"></label></div>
+            <div class="row">
+              <label>No calls from <input type="time" data-k="modules.trains.quiet_from"></label>
+              <label>Until <input type="time" data-k="modules.trains.quiet_until"></label>
+              <label>Daily call cap (RTT allows 1000) <input type="number" min="100" max="950" step="50" data-k="modules.trains.daily_cap"></label>
+            </div>
             <div class="key" data-key="rtt"></div>
             <p class="status"></p>
           </div>

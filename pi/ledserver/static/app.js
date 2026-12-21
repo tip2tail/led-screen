@@ -226,7 +226,7 @@ function render() {
     li.append(chip(v.cancelled ? 'Cancelled' : late ? 'Late' : 'On time', v.cancelled ? 'bad' : late ? '' : 'ok'), sp); tl.append(li);
   }
   if (!tl.children.length) tl.innerHTML = '<li class="muted">Nothing in the next 2 hours (or not loaded yet)</li>';
-  $('#trains-info').textContent = tr.cap ? 'RTT calls today: ' + tr.calls_today + ' of ' + tr.cap + '. Checks every 2 minutes, 06:00 to midnight. '
+  $('#trains-info').textContent = tr.cap ? 'RTT calls today: ' + tr.calls_today + ' of ' + tr.cap + '. Checks every 2 minutes (every 15 when nothing is due), none in the quiet hours. ' + (tr.quiet ? 'Quiet hours now. ' : '')
     + (tr.detailed ? 'Detailed mode is on: passing and freight trains show.' : 'Passing and freight trains need RTT\'s detailed mode on your key (not on it yet); unit numbers need an allocation entitlement.') : '';
   const sl = $('#share-list'), shares = s.shares || [], ssig = JSON.stringify(shares);
   if (sl.dataset.sig !== ssig) {
@@ -289,6 +289,7 @@ function render() {
 
   if (!editing) {
     fillForm($('#night-form'), s.settings); fillForm($('#modules-form'), s.settings); fillForm($('#system-form'), s.settings);
+    if (stations) showStation(); else loadStations();
     $('#bins').innerHTML = ''; for (const b of s.settings.modules.bins.collections) binRow(b);
     $('#flights').innerHTML = ''; for (const f of s.settings.modules.flights?.list || []) flightRow(f);
     $('#holidays').innerHTML = ''; for (const h of s.settings.modules.holidays?.list || []) holidayRow(h);
@@ -380,6 +381,28 @@ for (const f of ['#night-form', '#modules-form', '#system-form']) {
     catch (err) { flash(e.target, 'Error: ' + err.message); }
   };
 }
+// ---- station search (list from RTT, refreshed weekly on the Pi) -----------------
+let stations = null;
+async function loadStations() {
+  if (stations?.length) return;
+  try { stations = await api('GET', '/api/stations'); } catch { stations = []; }
+  const dl = $('#stations'); dl.innerHTML = '';
+  for (const [code, name] of stations) { const o = document.createElement('option'); o.value = code; o.textContent = name + ' (' + code + ')'; dl.append(o); }
+  showStation();
+}
+function showStation() {
+  const inp = $('#station-code'), v = inp.value.trim();
+  if (!stations) return;
+  let hit = stations.find(([c]) => c === v.toUpperCase());
+  if (!hit && v.length > 3) {  // a name was typed: take the code if it matches one station
+    const m = stations.filter(([, n]) => n.toLowerCase() === v.toLowerCase());
+    if (m.length === 1) { hit = m[0]; inp.value = hit[0]; }
+  }
+  if (hit && inp.value !== hit[0]) inp.value = hit[0];
+  $('#station-name').value = hit ? hit[1] : (v ? 'Not a station code' : '');
+}
+$('#station-code').addEventListener('input', showStation);
+$('#station-code').addEventListener('focus', loadStations);
 const shareMsg = t => { $('#share-result').textContent = t; setTimeout(() => $('#share-result').textContent = '', 6000); };
 $('#share-make').onclick = async () => { try { await api('POST', '/api/share', { action: 'create' }); shareMsg('Link made: copy it below'); refresh(); } catch (e) { shareMsg('Error: ' + e.message); } };
 $('#share-stop').onclick = async () => { if (!confirm('Switch off every tracking link?')) return; try { await api('POST', '/api/share', { action: 'stop' }); shareMsg('All links switched off'); refresh(); } catch (e) { shareMsg('Error: ' + e.message); } };

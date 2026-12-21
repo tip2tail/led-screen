@@ -64,6 +64,8 @@ static const char* const kIconSnow[7] = {"...#...", "#.#.#.#", ".#####.", "###.#
                                          ".#####.", "#.#.#.#", "...#..."};   // snowflake
 static const char* const kIconTent[7] = {"...#...", "..#.#..", "..#.#..", ".#.#.#.",
                                          ".#.#.#.", "#..#..#", "#######"};   // tent
+static const char* const kIconBr[7] = {"..#....", "#######", "..#.#..", "...#...",
+                                       "..#.#..", "#######", "....#.."};  // double arrow
 struct NamedIcon { const char* name; const char* const* rows; };
 // Wheelie bin, front view, 12 x 14 dots; drawn at double size on bin day.
 static const char* const kWheelieBin[14] = {
@@ -134,7 +136,7 @@ static const char* const* iconByName(const char* n) {
   static const NamedIcon icons[] = {
       {"beach", kIconBeach}, {"ship", kIconShip}, {"city", kIconCity}, {"home", kIconHome},
       {"snow", kIconSnow},   {"tent", kIconTent}, {"plane", kIconPlane}, {"train", kIconTrain},
-      {"flag", kIconFlag},   {"clock", kIconClock}, {"bin", kIconBin}};
+      {"flag", kIconFlag},   {"clock", kIconClock}, {"bin", kIconBin},  {"br", kIconBr}};
   for (const auto& i : icons)
     if (txt::eq(n, i.name)) return i.rows;
   return nullptr;
@@ -156,6 +158,8 @@ static void drawStatusBar(Canvas& c, const ScreenData& d) {
     if (named) icon = named;
   }
   if (icon) {
+    // the BR double arrow always sits on its own red square, whatever the bar colour
+    if (icon == kIconBr) fillRect(c, x - 1, 0, 9, 9, Rgb{200, 16, 46});
     drawIcon(c, x, 1, icon, kWhite);
     x += 10;
   }

@@ -163,8 +163,7 @@ From the reminder time the day before: "BIN DAY TOMORROW / Put the bins out toni
 Source: RTT's next-generation API (`data.rtt.io`). The key saved under API keys
 is a long-life *refresh* token; the Pi swaps it for a ~20-minute access token
 only when needed. Personal limits (RTT blog, October 2026): 10 a minute, 100 an
-hour, 1000 a day. The Pi checks every 2 minutes from 06:00 to midnight (about
-600 calls a day with token refreshes) and stops at the daily cap in the card
+hour, 1000 a day. The Pi checks every 2 minutes while trains are due, every 15 when the next 2 hours are empty, and not at all in the quiet hours set in the card (default 01:00 to 05:30) and stops at the daily cap in the card
 (default 800). The card lists the next two hours and today's call count.
 
 The screen: next departure (time, destination, on time / expected / cancelled,
@@ -176,3 +175,5 @@ destination). Unit and loco numbers need an allocation entitlement
 (`allowAllocationsPassenger` for passenger trains; freight allocations are
 enterprise-only per RTT's spec). Press **Test** on the key to see what it has.
 Spec: https://realtimetrains.github.io/api-specification/
+
+Station: type a CRS code (the card shows the name) or start typing a name and pick from the list. The list is RTT's own (`/data/stops`), refreshed weekly on the Pi. The main screen shows the next train of any kind, passing and freight included, with the BR double arrow on a red square in the top bar (firmware 0.3.4+). Unit numbers come from a service lookup for at most two trains due in the next 45 minutes.
