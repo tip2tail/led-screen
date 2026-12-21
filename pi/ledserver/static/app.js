@@ -382,28 +382,63 @@ for (const f of ['#night-form', '#modules-form', '#system-form']) {
   };
 }
 // ---- station search (list from RTT, refreshed weekly on the Pi) -----------------
-let stations = null;
+// Our own suggestion list, not a <datalist>: phones draw those as see-through popups.
+let stations = null, stationPick = -1;
 async function loadStations() {
   if (stations?.length) return;
   try { stations = await api('GET', '/api/stations'); } catch { stations = []; }
-  const dl = $('#stations'); dl.innerHTML = '';
-  for (const [code, name] of stations) { const o = document.createElement('option'); o.value = code; o.textContent = name + ' (' + code + ')'; dl.append(o); }
   showStation();
 }
-function showStation() {
-  const inp = $('#station-code'), v = inp.value.trim();
-  if (!stations) return;
-  let hit = stations.find(([c]) => c === v.toUpperCase());
-  if (!hit && v.length > 3) {  // a name was typed: take the code if it matches one station
-    const m = stations.filter(([, n]) => n.toLowerCase() === v.toLowerCase());
-    if (m.length === 1) { hit = m[0]; inp.value = hit[0]; }
-  }
-  if (hit && inp.value !== hit[0]) inp.value = hit[0];
-  $('#station-name').value = hit ? hit[1] : (v ? 'Not a station code' : '');
+function stationMatches(q) {
+  q = q.trim().toLowerCase();
+  if (!q || !stations) return [];
+  const score = ([c, n]) => {
+    const cl = c.toLowerCase(), nl = n.toLowerCase();
+    if (cl === q) return 0;
+    if (cl.startsWith(q)) return 1;
+    if (nl.startsWith(q)) return 2;
+    if (nl.split(/[\s-]+/).some(w => w.startsWith(q))) return 3;
+    if (nl.includes(q)) return 4;
+    return 9;
+  };
+  return stations.map(s => [score(s), s]).filter(([sc]) => sc < 9).sort((a, b) => a[0] - b[0] || a[1][1].localeCompare(b[1][1])).slice(0, 8).map(x => x[1]);
 }
-$('#station-code').addEventListener('input', showStation);
-$('#station-code').addEventListener('focus', loadStations);
-const shareMsg = t => { $('#share-result').textContent = t; setTimeout(() => $('#share-result').textContent = '', 6000); };
+function showStation() {
+  const v = $('#station-code').value.trim().toUpperCase(), hit = stations?.find(([c]) => c === v);
+  $('#station-name').value = hit ? hit[1] : (v && stations ? 'Not a station code yet' : '');
+}
+function pickStation([code, name]) {
+  const inp = $('#station-code');
+  inp.value = code; editing = true; closeStations(); showStation();
+  inp.dispatchEvent(new Event('change', { bubbles: true }));
+}
+function closeStations() { $('#station-list').hidden = true; $('#station-code').setAttribute('aria-expanded', 'false'); stationPick = -1; }
+function renderStations() {
+  const ul = $('#station-list'), list = stationMatches($('#station-code').value);
+  ul.innerHTML = '';
+  list.forEach((s, i) => {
+    const li = document.createElement('li'), b = document.createElement('b'), sp = document.createElement('span');
+    li.setAttribute('role', 'option'); li.id = 'stn-' + i; li.setAttribute('aria-selected', String(i === stationPick));
+    b.textContent = s[0]; sp.textContent = s[1]; li.append(b, sp);
+    li.addEventListener('pointerdown', e => { e.preventDefault(); pickStation(s); });
+    ul.append(li);
+  });
+  ul.hidden = !list.length || (list.length === 1 && list[0][0] === $('#station-code').value.trim().toUpperCase());
+  $('#station-code').setAttribute('aria-expanded', String(!ul.hidden));
+  return list;
+}
+$('#station-code').addEventListener('focus', async () => { await loadStations(); renderStations(); });
+$('#station-code').addEventListener('input', () => { stationPick = -1; showStation(); renderStations(); });
+$('#station-code').addEventListener('blur', () => setTimeout(closeStations, 150));
+$('#station-code').addEventListener('keydown', e => {
+  const list = stationMatches($('#station-code').value);
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault(); if (!list.length) return;
+    stationPick = (stationPick + (e.key === 'ArrowDown' ? 1 : list.length - 1)) % list.length; renderStations();
+  } else if (e.key === 'Enter' && !$('#station-list').hidden && list.length) {
+    e.preventDefault(); pickStation(list[Math.max(0, stationPick)]);
+  } else if (e.key === 'Escape') closeStations();
+});const shareMsg = t => { $('#share-result').textContent = t; setTimeout(() => $('#share-result').textContent = '', 6000); };
 $('#share-make').onclick = async () => { try { await api('POST', '/api/share', { action: 'create' }); shareMsg('Link made: copy it below'); refresh(); } catch (e) { shareMsg('Error: ' + e.message); } };
 $('#share-stop').onclick = async () => { if (!confirm('Switch off every tracking link?')) return; try { await api('POST', '/api/share', { action: 'stop' }); shareMsg('All links switched off'); refresh(); } catch (e) { shareMsg('Error: ' + e.message); } };
 $('#add-bin').onclick = () => { editing = true; binRow(); };

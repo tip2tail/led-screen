@@ -385,7 +385,7 @@ class Trains(Module):
             raise RuntimeError("daily call cap reached: resumes tomorrow")
         self.calls["n"] += 1
 
-    def _get(self, path: str, token: str) -> dict:
+    def _get(self, path: str, token: str, retry: bool = True) -> dict:
         self._count()
         req = urllib.request.Request(self.API + path, headers={"Authorization": f"Bearer {token}", "User-Agent": UA})
         try:
@@ -395,6 +395,9 @@ class Trains(Module):
             if e.code == 429:
                 raise RateLimited(self.API + path.split("?")[0], int(e.headers.get("Retry-After") or 300)) from None
             if e.code in (401, 403):
+                if retry and token == self.token and not path.startswith("/api/"):
+                    self.token_until = 0  # the access token ran out early: get a new one and try again
+                    return self._get(path, self.access_token(), retry=False)
                 self.token_until = 0
                 raise RuntimeError(f"RTT refused the key (HTTP {e.code}): check it under API keys") from None
             raise
@@ -472,10 +475,13 @@ class Trains(Module):
                 continue
             if not s["uid"] or not (now - dt.timedelta(minutes=2) <= when <= now + dt.timedelta(minutes=45)):
                 continue
-            got = self.units.get(s["uid"])
-            if got and (got["units"] or time.time() - got["at"] < 900):
+            if s["passing"] or not s["passenger"]:  # no allocation data for these on this plan
                 continue
-            if asked >= 2:
+            # once when first in range, and once more in its last 10 minutes if nothing came back
+            got = self.units.get(s["uid"])
+            if got and (got["units"] or got.get("tries", 1) >= 2 or when - now > dt.timedelta(minutes=10)):
+                continue
+            if asked >= 1:
                 break
             asked += 1
             try:
@@ -489,7 +495,7 @@ class Trains(Module):
                 for item in a.get("allocationItems") or []:
                     if item.get("identity") and not item.get("identitySuppressed"):
                         units.append(str(item["identity"]))
-            self.units[s["uid"]] = {"units": units[:4], "at": time.time()}
+            self.units[s["uid"]] = {"units": units[:4], "at": time.time(), "tries": (got or {}).get("tries", 0) + 1}
 
     def refresh_stations(self, tok: str) -> None:
         # The station list for the admin's search: weekly, one call

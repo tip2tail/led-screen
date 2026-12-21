@@ -191,10 +191,9 @@
           <div class="body">
             <label class="check"><input type="checkbox" data-k="modules.trains.enabled"> Show this screen</label>
             <div class="row">
-              <label>Station (type a code, or start typing a name to search) <input data-k="modules.trains.station" id="station-code" list="stations" maxlength="40" autocomplete="off"></label>
+              <div class="picker"><label>Station (type a code or a name) <input data-k="modules.trains.station" id="station-code" maxlength="40" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="station-list" aria-autocomplete="list"></label><ul id="station-list" class="suggest" role="listbox" hidden></ul></div>
               <label>Station name <input id="station-name" readonly tabindex="-1"></label>
             </div>
-            <datalist id="stations"></datalist>
             <h3>Next trains</h3>
             <ul id="trains-list" class="list"></ul>
             <p class="muted" id="trains-info"></p>
