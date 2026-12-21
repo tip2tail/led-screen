@@ -10,7 +10,7 @@
 
 namespace led {
 
-enum class Layout : uint8_t { Standard, Split, Grid, Bins };
+enum class Layout : uint8_t { Standard, Split, Grid, Bins, Train };
 enum class Mode : uint8_t { Idle, F1, Plane, Train, Bin };
 
 struct Half {  // one side of the split idle board

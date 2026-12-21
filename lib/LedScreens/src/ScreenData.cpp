@@ -86,7 +86,7 @@ bool applyField(ScreenData& d, const char* k, const char* v) {
   d.generation++;
   if (txt::eq(k, "layout")) {
     d.layout = txt::eq(v, "split") ? Layout::Split : txt::eq(v, "grid") ? Layout::Grid
-             : txt::eq(v, "bins") ? Layout::Bins : Layout::Standard;
+             : txt::eq(v, "bins") ? Layout::Bins : txt::eq(v, "train") ? Layout::Train : Layout::Standard;
     return true;
   }
   if (txt::eq(k, "mode")) {

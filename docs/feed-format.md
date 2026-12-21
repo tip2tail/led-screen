@@ -88,3 +88,8 @@ firmware 0.3.1 / the current `screens.wasm` still show something sensible.
 ## Status bar icon by name
 
 `"icon"` overrides the mode's icon: `beach`, `ship`, `city`, `home`, `snow`, `tent`, `plane`, `train`, `flag`, `clock`, `bin` (firmware 0.3.2+).
+
+
+## Train layout
+
+`"layout": "train"`: the BR double arrow (white on red, 28 x 19) at the left of the main area, the headline beside it, then the divider and the two lines as in the standard layout (firmware 0.3.5+).

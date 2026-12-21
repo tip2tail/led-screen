@@ -66,6 +66,15 @@ static const char* const kIconTent[7] = {"...#...", "..#.#..", "..#.#..", ".#.#.
                                          ".#.#.#.", "#..#..#", "#######"};   // tent
 static const char* const kIconBr[7] = {"..#....", "#######", "..#.#..", "...#...",
                                        "..#.#..", "#######", "....#.."};  // double arrow
+// The BR double arrow, 28 x 19, drawn white on a red square in the "train" layout
+static const char* const kBrLogo[19] = {
+    "##..........................", "###.........................", ".###........................",
+    "..###.......................", "...#########################", "...#########################",
+    ".........####...............", "..........####..............", "...........####.............",
+    "............####............", ".............####...........", "..............####..........",
+    "########################....", "########################....", "......................###...",
+    ".......................###..", "........................###.", ".........................###",
+    "..........................##"};
 struct NamedIcon { const char* name; const char* const* rows; };
 // Wheelie bin, front view, 12 x 14 dots; drawn at double size on bin day.
 static const char* const kWheelieBin[14] = {
@@ -185,6 +194,16 @@ void Renderer::render(Canvas& c, const ScreenData& d, uint32_t nowMs) {
   switch (d.layout) {
     case Layout::Standard: {
       drawScrolling(c, 2, kWidth - 3, 19, d.headline, 2, d.headlineColor, t, sp, hold);
+      fillRect(c, 2, 42, kWidth - 4, 1, kDivider);
+      drawScrolling(c, 2, kWidth - 3, 46, d.lines[0], 1, d.lineColor[0], t, sp, hold);
+      drawScrolling(c, 2, kWidth - 3, 56, d.lines[1], 1, d.lineColor[1], t, sp, hold);
+      break;
+    }
+    case Layout::Train: {
+      // Big BR double arrow on its red square at the left; the headline beside it
+      fillRect(c, 2, 12, 34, 25, Rgb{200, 16, 46});
+      drawBitmap(c, 5, 15, kBrLogo, 19, kWhite, 1);
+      drawScrolling(c, 41, kWidth - 3, 17, d.headline, 2, d.headlineColor, t, sp, hold);
       fillRect(c, 2, 42, kWidth - 4, 1, kDivider);
       drawScrolling(c, 2, kWidth - 3, 46, d.lines[0], 1, d.lineColor[0], t, sp, hold);
       drawScrolling(c, 2, kWidth - 3, 56, d.lines[1], 1, d.lineColor[1], t, sp, hold);

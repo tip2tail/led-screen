@@ -594,13 +594,13 @@ class Trains(Module):
             lines.append(self.describe(nxt) + (f" {st2}" if nxt["passenger"] and not nxt["passing"] and st2 != "On time" else ""))
             cols.append(c2 if nxt["cancelled"] or "late" in st2 else "#9a9a9a")
         station = (self.data or {}).get("station", "")
-        return {"mode": "train", "icon": "br", "layout": "standard", "label": ascii_text(f"TRAINS {station}".upper())[:23], "accent": "#1a237e",
+        return {"mode": "train", "layout": "train", "label": ascii_text(f"TRAINS {station}".upper())[:23], "accent": "#1a237e",
                 "headline": self.describe(first), "headline_color": "#ffffff", "lines": lines, "line_colors": cols}
     def passing_screen(self, s: dict) -> dict:
         freight = not s["passenger"]
         route = f"{s['origin']} > {s['dest']}" if s["origin"] else s["dest"]
         units = "/".join(s["units"])
-        return {"mode": "train", "icon": "br", "layout": "standard", "label": "FREIGHT PASSING" if freight else "TRAIN PASSING",
+        return {"mode": "train", "layout": "train", "label": "FREIGHT PASSING" if freight else "TRAIN PASSING",
                 "accent": "#6d4c41" if freight else "#1a237e",
                 "headline": ascii_text(f"{s['headcode']} {s['operator']}".strip()), "headline_color": "#ffffff",
                 "lines": [ascii_text(route), ascii_text(f"Passing {self.hhmm(s['real'] or s['sched'])}" + (f"  {units}" if units else ""))],
