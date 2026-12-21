@@ -177,3 +177,11 @@ enterprise-only per RTT's spec). Press **Test** on the key to see what it has.
 Spec: https://realtimetrains.github.io/api-specification/
 
 Station: type a CRS code (the card shows the name) or start typing a name and pick from the list. The list is RTT's own (`/data/stops`), refreshed weekly on the Pi. The main screen shows the next train of any kind, passing and freight included, with the BR double arrow on a red square in the top bar (firmware 0.3.4+). Unit numbers come from a service lookup for at most two trains due in the next 45 minutes.
+
+
+## Install as an app
+
+The admin is an installable web app: `/manifest.webmanifest` (standalone, theme colour #0e0e0e), a service worker `/sw.js` that caches nothing (so data is always live), and an LED dot-matrix icon in `static/icons` (SVG, 16/32/180/192/512 PNG, maskable 192/512). Regenerate the icons with `python tools/make_icons.py` (pure Python, no libraries). The manifest link uses `crossorigin="use-credentials"` so it's fetched with the Cloudflare Access cookie.
+
+- Android (Chrome): open https://screen.markyoung.my, menu > Install app (or Add to Home screen).
+- iPhone (Safari): Share > Add to Home Screen.

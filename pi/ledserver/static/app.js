@@ -430,5 +430,6 @@ $('#fw-form').onsubmit = async e => {
 };
 
 for (const c of $$('input[type=checkbox]')) c.setAttribute('role', 'switch');
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 refresh();
 setInterval(refresh, 2000);

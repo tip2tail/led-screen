@@ -343,6 +343,10 @@ def make_handler(app: App):
                 return self.send(200, "ok", "text/plain")
             if path == "/":
                 return self.static("index.html")
+            if path in ("/manifest.webmanifest", "/sw.js"):  # at the root, so the app's scope is the whole admin
+                return self.static(path[1:])
+            if path == "/favicon.ico":
+                return self.static("icons/icon-32.png")
             if path.startswith("/static/"):
                 return self.static(path[len("/static/"):])
             if path == "/api/state":
@@ -538,6 +542,10 @@ def make_handler(app: App):
             # /t/static/<file> (the few public files the page needs). This is the
             # only part of the site Cloudflare Access lets through without a sign-in.
             parts = path.split("/")[2:]
+            if parts[:2] == ["static", "icons"] and len(parts) == 3:
+                if parts[2] not in ("icon.svg", "icon-16.png", "icon-32.png", "apple-touch-icon.png"):
+                    return self.send(404, {"error": "not found"})
+                return self.static("icons/" + parts[2])
             if parts[:1] == ["static"] and len(parts) == 2:
                 if parts[1] not in ("style.css", "viewer.js", "track.js", "screens.wasm"):
                     return self.send(404, {"error": "not found"})
@@ -565,7 +573,7 @@ def make_handler(app: App):
             if STATIC.resolve() not in p.parents or not p.is_file():
                 return self.send(404, {"error": "not found"})
             ctype = {".js": "text/javascript", ".wasm": "application/wasm", ".css": "text/css",
-                     ".html": "text/html; charset=utf-8"}.get(p.suffix) or mimetypes.guess_type(p.name)[0]
+                     ".html": "text/html; charset=utf-8", ".webmanifest": "application/manifest+json", ".svg": "image/svg+xml"}.get(p.suffix) or mimetypes.guess_type(p.name)[0]
             self.send(200, p.read_bytes(), ctype)
 
         def login(self):
