@@ -92,4 +92,4 @@ firmware 0.3.1 / the current `screens.wasm` still show something sensible.
 
 ## Train layout
 
-`"layout": "train"`: the BR double arrow (white on red, 28 x 19) at the left of the main area, the headline beside it, then the divider and the two lines as in the standard layout (firmware 0.3.5+).
+`"layout": "train"`: the BR double arrow (white on BR red #FF4200, 34 x 21, traced from the real logo) at the left of the main area, the headline beside it, then the divider and the two lines as in the standard layout (firmware 0.3.5+; the traced logo from 0.3.6).
