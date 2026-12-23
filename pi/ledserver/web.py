@@ -750,6 +750,7 @@ def make_handler(app: App):
                     "football": app.registry["football"].summary(local_now()) if "football" in app.registry else [],
                     "darts": app.registry["darts"].summary(local_now()) if "darts" in app.registry else [],
                     "matter": app.registry["matter"].devices() if "matter" in app.registry else [],
+                    "ev": app.registry["matter"].ev_state() if "matter" in app.registry else {},
                     "matter_connected": bool("matter" in app.registry and app.registry["matter"].ws),
                     "planes_recent": [f"{time.strftime('%a %H:%M', time.localtime(r['at']))}  {r['call']} {r['type']} {r['route']}".strip()
                                       for r in (app.registry["planes"].recent if "planes" in app.registry else [])[:5]],

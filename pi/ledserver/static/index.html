@@ -256,6 +256,13 @@
             <label class="check"><input type="checkbox" data-k="modules.matter.climate"> Show temperatures and humidity</label>
             <label class="check"><input type="checkbox" data-k="modules.matter.home"> Show which lights and sockets are on, and anything offline</label>
             <table class="rows"><thead><tr><th>Name on the display</th><th>Device</th><th>Now</th><th></th></tr></thead><tbody id="matter-devices"></tbody></table>
+            <h3>EV charging</h3>
+            <div class="row">
+              <label>Charger's smart outlet <select data-k="modules.matter.ev_node" id="ev-node"><option value="">None</option></select></label>
+              <label>Unit rate (pence per kWh) <input type="number" min="0" max="200" step="0.01" data-k="modules.matter.ev_rate"></label>
+            </div>
+            <label class="check"><input type="checkbox" data-k="modules.matter.ev_show"> Show an "EV charging" screen while the car charges, and for an hour after</label>
+            <p class="muted" id="ev-info">Pick the outlet the charger plugs into. A session starts above 1 kW and ends after 5 minutes below 100 W. Energy comes from the outlet's own meter when it has one, otherwise it's added up from its power readings.</p>
             <h3>Add a device</h3>
             <p class="muted">In Google Home: tap the device, then Settings (gear) &gt; Linked Matter apps &amp; services &gt; Link apps &amp; services &gt; Use pairing code. Type the 11-digit code here within a few minutes. The Pi joins as a second controller: the device stays in Google Home.</p>
             <div class="row">

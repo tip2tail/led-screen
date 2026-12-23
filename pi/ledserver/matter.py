@@ -20,7 +20,8 @@ from .modules import Module, ascii_text
 WS_HOST, WS_PORT, WS_PATH = "127.0.0.1", 5580, "/ws"
 
 # endpoint/cluster/attribute ids (Matter spec)
-C_BASIC, C_ONOFF, C_POWER_SRC, C_TEMP, C_HUMID, C_ELEC_POWER = 40, 6, 47, 1026, 1029, 144
+C_BASIC, C_ONOFF, C_POWER_SRC, C_TEMP, C_HUMID, C_ELEC_POWER, C_ELEC_ENERGY = 40, 6, 47, 1026, 1029, 144, 145
+EV_ON_W, EV_OFF_W, EV_OFF_AFTER = 1000, 100, 300  # charging above 1 kW; finished after 5 min below 100 W
 
 
 class WS:
@@ -220,11 +221,15 @@ class Matter(Module):
         hum = _f(find(C_HUMID, 0), 100)
         on = find(C_ONOFF, 0)
         power = find(C_ELEC_POWER, 8)
+        energy = find(C_ELEC_ENERGY, 1)  # CumulativeEnergyImported: a struct with the energy in mWh
+        if isinstance(energy, dict):
+            energy = energy.get("energy", energy.get("0"))
         batt = find(C_POWER_SRC, 12)
         return {"node_id": nid, "name": name, "product": " ".join(x for x in (vendor, product) if x),
                 "online": bool(n.get("available", True)), "temp": temp, "humidity": hum,
                 "on": on if isinstance(on, bool) else None,
                 "watts": round(power / 1000) if isinstance(power, (int, float)) else None,
+                "kwh_total": round(energy / 1e6, 3) if isinstance(energy, (int, float)) else None,
                 "battery": round(batt / 2) if isinstance(batt, (int, float)) else None}
 
     def devices(self) -> list[dict]:
@@ -258,10 +263,85 @@ class Matter(Module):
                 "headline": ascii_text(head), "headline_color": "#ffffff",
                 "lines": [ascii_text(l1), ascii_text(l2)], "line_colors": ["#ffd54f", "#ef9a9a"]}
 
+    # ---- EV charging (from the charger's smart outlet) ------------------------------------
+    EV = "ev.json"
+
+    def ev_state(self) -> dict:
+        if not hasattr(self, "_ev"):
+            self._ev = self.store._load(self.EV) or {}
+            self._ev_saved = 0.0
+        return self._ev
+
+    def ev_tick(self, now: dt.datetime) -> None:
+        """Track a charging session from power (and the outlet's energy meter when it has one)."""
+        c = self.cfg()
+        node = str(c.get("ev_node") or "")
+        st = self.ev_state()
+        month = now.strftime("%Y-%m")
+        if st.get("month") != month:
+            st.update({"month": month, "month_kwh": 0.0})
+        n = self.nodes.get(int(node)) if node.isdigit() else None
+        d = self.device(n) if n else None
+        t = time.time()
+        watts = (d or {}).get("watts") if d and d["online"] else None
+        ses = st.get("session")
+        if watts is not None and watts >= EV_ON_W and not ses:
+            ses = st["session"] = {"start": t, "kwh": 0.0, "last_t": t, "last_meter": d.get("kwh_total"), "low_since": None, "peak_w": watts}
+        if ses:
+            add = 0.0
+            meter = (d or {}).get("kwh_total")
+            if meter is not None and ses.get("last_meter") is not None and meter >= ses["last_meter"]:
+                add = meter - ses["last_meter"]
+            elif watts is not None:
+                add = watts * min(t - ses["last_t"], 120) / 3.6e6  # no meter: add up power over time
+            ses["kwh"] += add
+            st["month_kwh"] = st.get("month_kwh", 0.0) + add
+            ses["last_t"], ses["last_meter"] = t, meter if meter is not None else ses.get("last_meter")
+            ses["watts"] = watts or 0
+            ses["peak_w"] = max(ses.get("peak_w", 0), watts or 0)
+            if watts is None or watts < EV_OFF_W:
+                ses["low_since"] = ses.get("low_since") or t
+                if t - ses["low_since"] > EV_OFF_AFTER:
+                    ses["end"] = ses["low_since"]
+                    st["last"] = ses
+                    st["session"] = None
+            else:
+                ses["low_since"] = None
+        if t - self._ev_saved > 60 or (ses and not st.get("session")):
+            self.store._save(self.EV, st)
+            self._ev_saved = t
+
+    def ev_screen(self, now: dt.datetime) -> dict | None:
+        st = self.ev_state()
+        rate = float(self.cfg().get("ev_rate") or 0) / 100  # pence per kWh -> pounds
+        def money(kwh: float) -> str:  # the panel font is ASCII only: no pound sign
+            return f"  GBP {kwh * rate:.2f}" if rate else ""
+        month = f"This month {st.get('month_kwh', 0):.1f} kWh" + money(st.get("month_kwh", 0))
+        ses = st.get("session")
+        if ses:
+            mins = int((time.time() - ses["start"]) // 60)
+            return {"mode": "idle", "layout": "standard", "label": "EV CHARGING", "accent": "#2e7d32",
+                    "headline": f"{ses['kwh']:.1f} kWh" + money(ses["kwh"]), "headline_color": "#ffffff",
+                    "lines": [f"{mins // 60}h {mins % 60:02d}m so far, {ses.get('watts', 0) / 1000:.1f} kW", month],
+                    "line_colors": ["#a5d6a7", "#9a9a9a"]}
+        last = st.get("last")
+        if last and time.time() - last.get("end", 0) < 3600:  # the finished session, for an hour
+            mins = int((last["end"] - last["start"]) // 60)
+            return {"mode": "idle", "layout": "standard", "label": "EV CHARGED", "accent": "#2e7d32",
+                    "headline": f"{last['kwh']:.1f} kWh" + money(last["kwh"]), "headline_color": "#ffffff",
+                    "lines": [f"Took {mins // 60}h {mins % 60:02d}m", month], "line_colors": ["#a5d6a7", "#9a9a9a"]}
+        return None
+
     def candidates(self, now):
         devs = self.devices()
         out = []
         c = self.cfg()
+        if c.get("ev_node"):
+            self.ev_tick(now)
+            if c.get("ev_show", True):
+                s = self.ev_screen(now)
+                if s:
+                    out.append({"priority": 0, "key": "matter-ev", "screen": s})
         if c.get("climate", True):
             s = self.climate_screen(devs)
             if s:

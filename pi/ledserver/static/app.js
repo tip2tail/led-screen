@@ -278,7 +278,7 @@ function render() {
   };
   fillList('#warnings-list', (ex.warnings || []).map(w => w.level[0].toUpperCase() + w.level.slice(1) + ': ' + w.hazard + (w.valid ? ', ' + w.valid : '')), 'No warnings in force');
   fillList('#football-list', ex.football || [], 'Nothing in the next 8 days (or not loaded yet)');
-  renderMatter(ex.matter || [], ex.matter_connected);
+  renderMatter(ex.matter || [], ex.matter_connected, ex.ev);
   fillList('#darts-list', ex.darts || [], 'No PDC darts today (or not loaded yet)');
   fillList('#planes-recent', ex.planes_recent || [], 'None yet');
 
@@ -380,7 +380,15 @@ $('#bins-preview').onclick = async () => {
 };
 // ---- Matter devices ---------------------------------------------------------------
 let matterEditing = false;
-function renderMatter(devs, connected) {
+function renderMatter(devs, connected, ev) {
+  const sel = $('#ev-node'), keep = sel.value;
+  sel.replaceChildren(new Option('None', ''), ...devs.filter(d => d.watts != null || d.kwh_total != null || d.on != null).map(d => new Option(d.name, String(d.node_id))));
+  sel.value = keep;
+  if (ev) {
+    const ses = ev.session, last = ev.last;
+    $('#ev-info').textContent = (ses ? 'Charging now: ' + ses.kwh.toFixed(2) + ' kWh so far. ' : last ? 'Last session: ' + last.kwh.toFixed(2) + ' kWh, ended ' + new Date(last.end * 1000).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' }) + '. ' : '')
+      + (ev.month ? 'This month: ' + (ev.month_kwh || 0).toFixed(1) + ' kWh. ' : '') + 'A session starts above 1 kW and ends after 5 minutes below 100 W.';
+  }
   if (matterEditing) return;
   const tb = $('#matter-devices'); tb.innerHTML = '';
   if (!devs.length) {
@@ -395,7 +403,7 @@ function renderMatter(devs, connected) {
     name.onchange = async () => { try { await api('POST', '/api/matter', { action: 'rename', node: d.node_id, name: name.value }); } catch (e) { alert(e.message); } matterEditing = false; };
     name.onblur = () => setTimeout(() => matterEditing = false, 300);
     const now = [d.online ? '' : 'offline', d.temp != null ? d.temp.toFixed(1) + ' °C' : '', d.humidity != null ? Math.round(d.humidity) + '%' : '',
-      d.on != null ? (d.on ? 'on' : 'off') : '', d.watts ? d.watts + ' W' : '', d.battery != null ? 'battery ' + d.battery + '%' : ''].filter(Boolean).join(', ');
+      d.on != null ? (d.on ? 'on' : 'off') : '', d.watts ? d.watts + ' W' : '', d.kwh_total != null ? d.kwh_total.toFixed(1) + ' kWh total' : '', d.battery != null ? 'battery ' + d.battery + '%' : ''].filter(Boolean).join(', ');
     const rm = document.createElement('button'); rm.type = 'button'; rm.className = 'quiet'; rm.textContent = 'Remove';
     rm.onclick = async () => { if (!confirm('Remove ' + d.name + ' from the display? It stays in Google Home.')) return; try { await api('POST', '/api/matter', { action: 'remove', node: d.node_id }); refresh(); } catch (e) { alert(e.message); } };
     const cells = [name, d.product || '', now || '…', rm].map(x => { const td = document.createElement('td'); td.append(x); return td; });
