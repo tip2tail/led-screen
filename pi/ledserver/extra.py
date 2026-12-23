@@ -466,18 +466,48 @@ class Darts(Module):
                 out.append({**base, "label": label, "headline": ascii_text(res[0]),
                             "lines": [ascii_text(x) for x in (res[1:] + ["", ""])[:2]], "line_colors": ["#a5d6a7", "#a5d6a7"]})
             if todo:
-                s, m = todo[0]
-                when = ""
-                if s["time"]:
-                    if s.get("gmt"):  # given in GMT: right for the UK in winter, an hour out in summer
-                        t = dt.datetime.combine(now.date(), dt.time(int(s["time"][:2]), int(s["time"][2:])), dt.timezone.utc).astimezone(now.tzinfo)
-                    else:
-                        t = now.replace(hour=int(s["time"][:2]), minute=int(s["time"][2:]), second=0, microsecond=0)
-                    when = f"{s['name']} {t:%H:%M}" + (f" (in {countdown(t - now)})" if t > now else ", on now")
-                nxt = [f"Then {surname(x['a'])} v {surname(x['b'])}" for _, x in todo[1:2]]
-                out.append({**base, "label": label + "  NEXT", "headline": ascii_text(f"{surname(m['a'])} v {surname(m['b'])}"),
+                s, m, when, est = self.on_now(ev, now)
+                nxt_list = [x for _, x in todo]
+                i = next((k for k, x in enumerate(nxt_list) if x is m), 0)
+                nxt = [f"Then {surname(x['a'])} v {surname(x['b'])}" for x in nxt_list[i + 1:i + 2]]
+                tag = "  ON NOW?" if est else "  NEXT"
+                out.append({**base, "label": label + tag, "headline": ascii_text(f"{surname(m['a'])} v {surname(m['b'])}"),
                             "lines": [ascii_text(when or "Today"), ascii_text((nxt or [""])[0])], "line_colors": ["#ffd54f", "#9a9a9a"]})
         return out
+
+    MATCH_MIN = 65  # a best-of-5-sets match plus the walk-on: about an hour
+
+    def session_start(self, s: dict, now: dt.datetime):
+        if not s["time"]:
+            return None
+        if s.get("gmt"):  # given in GMT: right for the UK in winter, an hour out in summer
+            return dt.datetime.combine(now.date(), dt.time(int(s["time"][:2]), int(s["time"][2:])), dt.timezone.utc).astimezone(now.tzinfo)
+        return now.replace(hour=int(s["time"][:2]), minute=int(s["time"][2:]), second=0, microsecond=0)
+
+    def on_now(self, ev: dict, now: dt.datetime):
+        """The match to show: the next one, or once a session has started, the one probably being played.
+        The free source only adds scores some hours later, so mid-session it's worked out from the clock."""
+        first = None
+        for s in ev["sessions"]:
+            t = self.session_start(s, now)
+            todo = [m for m in s["matches"] if not m["score"]]
+            if not todo:
+                continue
+            if first is None:
+                first = (s, todo[0], t)
+            if t is None or t > now:
+                return s, todo[0], (f"{s['name']} {t:%H:%M} (in {countdown(t - now)})" if t else ""), False
+            # session under way: skip matches that should be over by now, scores or not
+            k = int((now - t).total_seconds() // (self.MATCH_MIN * 60))
+            if k < len(s["matches"]):
+                m = s["matches"][k]
+                if m["score"]:  # already has a result: the next unplayed one is on
+                    m = next((x for x in s["matches"][k:] if not x["score"]), None)
+                if m:
+                    return s, m, f"{s['name']}, match {s['matches'].index(m) + 1} of {len(s['matches'])}", True
+            # past the session's likely end: move on to the next session
+        s, m, t = first
+        return s, m, f"{s['name']} {t:%H:%M}" if t else "", False
 
     def candidates(self, now):
         return [{"priority": 0, "key": f"darts-{i}", "screen": sc} for i, sc in enumerate(self.screens(now))]
