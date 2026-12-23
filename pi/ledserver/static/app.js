@@ -278,6 +278,8 @@ function render() {
   };
   fillList('#warnings-list', (ex.warnings || []).map(w => w.level[0].toUpperCase() + w.level.slice(1) + ': ' + w.hazard + (w.valid ? ', ' + w.valid : '')), 'No warnings in force');
   fillList('#football-list', ex.football || [], 'Nothing in the next 8 days (or not loaded yet)');
+  fillList('#darts-list', ex.darts || [], 'No PDC darts today (or not loaded yet)');
+  fillList('#planes-recent', ex.planes_recent || [], 'None yet');
 
   // ---- screen cards: On/Off and source status in each card's header ---------------
   for (const card of $$('details.mod')) {

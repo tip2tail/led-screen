@@ -39,7 +39,7 @@ DEFAULT_SETTINGS: dict = {
         "clock": {"enabled": True},
         "weather": {"enabled": True},
         "f1": {"enabled": True, "alert_minutes": 10},
-        "planes": {"enabled": True, "radius_km": 3.0, "max_alt_ft": 15000, "show_seconds": 25},
+        "planes": {"enabled": True, "radius_km": 3.0, "max_alt_ft": 15000, "show_seconds": 25, "recent": True},
         "trains": {"enabled": False, "token": "", "station": "FLD", "daily_cap": 800, "quiet_from": "01:00", "quiet_until": "05:30"},
         "bins": {"enabled": False, "remind_from": "17:00", "collections": []},
         "flights": {"enabled": False, "track": True, "adb_budget": 300, "list": []},
@@ -47,6 +47,7 @@ DEFAULT_SETTINGS: dict = {
         "aurora": {"enabled": False, "alert": True},
         "warnings": {"enabled": False, "region": "dg", "area": "West Lothian", "alert": True},
         "football": {"enabled": False, "team": "Rangers", "team_id": "257", "live": True},
+        "darts": {"enabled": False},
     },
     "ota": {"auto": True},
 }

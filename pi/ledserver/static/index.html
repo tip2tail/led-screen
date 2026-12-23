@@ -136,7 +136,11 @@
               <label>Below (ft) <input type="number" min="1000" max="45000" step="500" data-k="modules.planes.max_alt_ft"></label>
               <label>Show for (s) <input type="number" min="5" max="120" data-k="modules.planes.show_seconds"></label>
             </div>
-            <p class="muted">Source: adsb.fi (free, no key).</p>
+            <label class="check"><input type="checkbox" data-k="modules.planes.recent"> Also show the last three planes overhead in the rotation (from the last 24 hours)</label>
+            <h3>Recent planes</h3>
+            <ul id="planes-recent" class="list"></ul>
+            <p class="actions"><button type="button" class="preview-btn quiet" data-preview="planes">Preview recent planes (30 s)</button> <span class="saved" aria-live="polite"></span></p>
+            <p class="muted">Source: adsb.fi (free, no key); routes from adsbdb (free, no key).</p>
             <p class="status"></p>
           </div>
         </details>
@@ -230,6 +234,17 @@
             <ul id="football-list" class="list"></ul>
             <p class="muted">League, Scottish Cup, League Cup and European matches, from ESPN's public scores feed (free, no key, but unofficial, so it could change without notice). Checked every 30 minutes, every minute during a match.</p>
             <p class="actions"><button type="button" class="preview-btn quiet" data-preview="football">Preview on the display (30 s)</button> <span class="saved" aria-live="polite"></span></p>
+            <p class="status"></p>
+          </div>
+        </details>
+
+        <details class="card mod" data-mod="darts">
+          <summary><span class="t">PDC darts</span><span class="sum"></span></summary>
+          <div class="body">
+            <label class="check"><input type="checkbox" data-k="modules.darts.enabled"> Show today's PDC matches and results</label>
+            <ul id="darts-list" class="list"></ul>
+            <p class="muted">Order of play and results from TheSportsDB (free, no key). Results are added by its volunteers, usually soon after each match, so this isn't a live leg-by-leg score: no free source offers that. Checked every 15 minutes on match days.</p>
+            <p class="actions"><button type="button" class="preview-btn quiet" data-preview="darts">Preview on the display (30 s)</button> <span class="saved" aria-live="polite"></span></p>
             <p class="status"></p>
           </div>
         </details>

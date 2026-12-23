@@ -5,6 +5,7 @@ import datetime as dt
 import math
 import re
 import time
+import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 
@@ -170,6 +171,18 @@ class Warnings(Module):
 
 # ---- football (ESPN's public site API: unofficial, free, no key) ------------------------
 ESPN = "https://site.api.espn.com/apis/site/v2/sports/soccer"
+TSDB = "https://www.thesportsdb.com/api/v1/json/123"  # TheSportsDB's free public key
+# Sky channel numbers (Sky Q / Sky+ in the UK), checked June 2026. A channel
+# not listed here shows by name only: no guessed numbers.
+SKY_NUMBERS = {
+    "sky sports main event": 401, "sky sports premier league": 402, "sky sports football": 403,
+    "tnt sports 1": 410, "premier sports 1": 419, "bbc one scotland": 101, "bbc one": 101,
+}
+
+
+def sky_number(channel: str) -> int | None:
+    c = re.sub(r"\s+(hd|uhd|uk)$", "", channel.strip().lower())
+    return SKY_NUMBERS.get(c)
 COMPETITIONS = ["sco.1", "sco.tennents", "sco.cis", "uefa.champions", "uefa.europa", "uefa.europa.conf"]
 
 
@@ -183,6 +196,8 @@ class Football(Module):
         self.sched_at = 0.0
         self.goal: dict | None = None
         self.calls = 0
+        self.tv: dict[str, dict] = {}  # match id -> {"channel": str, "sky": int|None, "at": t}
+        self.tsdb_team = ""
 
     def team(self) -> str:
         return str(self.cfg().get("team_id", "257"))
@@ -227,6 +242,7 @@ class Football(Module):
                 raise RuntimeError("no fixtures or results found for this team")
             self.matches = sorted(found.values(), key=lambda m: m["date"])
             self.sched_at = now
+            self.lookup_tv()
         live = self.live_window()
         if live:
             day = self.kickoff(live).astimezone(dt.timezone.utc).strftime("%Y%m%d")
@@ -243,6 +259,40 @@ class Football(Module):
                     live.update(m)
         self.interval = 60 if live else 1800
         self.data = {"at": now, "calls": self.calls}
+
+    def lookup_tv(self) -> None:
+        """UK TV channel for the next match, from TheSportsDB's free listings (community kept, so may be missing)."""
+        utc = dt.datetime.now(dt.timezone.utc)
+        nxt = [m for m in self.matches if m["state"] != "post" and self.kickoff(m) > utc - dt.timedelta(hours=3)][:1]
+        for m in nxt:
+            if self.kickoff(m) - utc > dt.timedelta(days=8):
+                continue
+            try:
+                if not self.tsdb_team:  # TheSportsDB's id for the same team, matched on its ESPN id
+                    teams = (self.get(f"{TSDB}/searchteams.php?t={urllib.parse.quote(self.cfg().get('team', 'Rangers'))}") or {}).get("teams") or []
+                    self.tsdb_team = next((t["idTeam"] for t in teams if str(t.get("idESPN")) == self.team()), "")
+                if not self.tsdb_team:
+                    return
+                evs = (self.get(f"{TSDB}/eventsnext.php?id={self.tsdb_team}") or {}).get("events") or []
+                day = self.kickoff(m).strftime("%Y-%m-%d")
+                ev = next((e for e in evs if e.get("dateEvent") == day), None)
+                if not ev:
+                    continue
+                tv = (self.get(f"{TSDB}/lookuptv.php?id={ev['idEvent']}") or {}).get("tvevent") or []
+                uk = [t["strChannel"] for t in tv if t.get("strCountry") == "United Kingdom" and t.get("strChannel")]
+                uk.sort(key=lambda c: sky_number(c) is None)  # ones with a Sky number first
+                if uk:
+                    self.tv[m["id"]] = {"channel": uk[0], "sky": sky_number(uk[0]), "at": time.time()}
+                else:
+                    self.tv.pop(m["id"], None)
+            except Exception:
+                pass  # TV is a nice-to-have: never break the scores for it
+
+    def tv_text(self, m: dict) -> str:
+        t = self.tv.get(m["id"])
+        if not t:
+            return ""
+        return f"TV: {t['channel']}" + (f" (Sky {t['sky']})" if t["sky"] else "")
 
     @staticmethod
     def kickoff(m: dict) -> dt.datetime:
@@ -279,7 +329,7 @@ class Football(Module):
         base = {"mode": "idle", "layout": "standard", "accent": "#0d47a1", "line_colors": ["#ffffff", "#9a9a9a"]}
         if m["state"] == "in":
             return {**base, "label": f"{name} LIVE", "accent": "#1565c0", "headline": self.score_line(m),
-                    "headline_color": "#ffffff", "lines": [ascii_text(m["detail"] or m["clock"]), ascii_text(m["comp_name"])],
+                    "headline_color": "#ffffff", "lines": [ascii_text(m["detail"] or m["clock"]), ascii_text(self.tv_text(m) or m["comp_name"])],
                     "line_colors": ["#66bb6a", "#9a9a9a"]}
         if m["state"] == "post":
             side = self.ours(m)
@@ -294,8 +344,8 @@ class Football(Module):
         ko = self.kickoff(m).astimezone(now.tzinfo)
         when = "Today" if ko.date() == now.date() else "Tomorrow" if ko.date() == now.date() + dt.timedelta(days=1) else f"{ko:%a} {ko.day} {ko:%b}"
         return {**base, "label": f"{name} NEXT", "headline": self.opponent(m), "headline_color": "#ffffff",
-                "lines": [f"{when} {ko:%H:%M}  (in {countdown(ko - now)})", ascii_text(m["comp_name"])],
-                "line_colors": ["#ffd54f", "#9a9a9a"]}
+                "lines": [f"{when} {ko:%H:%M}  (in {countdown(ko - now)})", ascii_text(self.tv_text(m) or m["comp_name"])],
+                "line_colors": ["#ffd54f", "#4fc3f7" if self.tv_text(m) else "#9a9a9a"]}
 
     def pick(self, now: dt.datetime) -> list[dict]:
         """The live match, else the last result (for 2 days) and the next fixture (within 8 days)."""
@@ -338,4 +388,114 @@ class Football(Module):
         return [self.screen(m, now)["headline"] + "  " + self.screen(m, now)["lines"][0] for m in self.pick(now)]
 
 
-ALL = [Aurora, Warnings, Football]
+# ---- PDC darts (TheSportsDB: free; results are typed in by its community) --------------
+SPONSORS = ("Paddy Power ", "Mr Vegas ", "Cazoo ", "BetMGM ", "Betfred ", "Ladbrokes ", "Unibet ", "bet365 ", "Grand Slam of ", "Boylesports ")
+PARTICLES = {"van", "de", "der", "den", "von", "da", "le"}
+
+
+def surname(name: str) -> str:
+    w = name.split()
+    i = len(w) - 1
+    while i > 0 and w[i - 1].lower() in PARTICLES:
+        i -= 1
+    return " ".join(w[i:]) if w else name
+
+
+def parse_order(text: str) -> list[dict]:
+    """The order of play: sessions, each with matches, played ones with a score."""
+    sessions, cur = [], None
+    for raw in (text or "").replace("\r", "").split("\n"):
+        line = raw.strip()
+        if not line:
+            continue
+        m = re.match(r"(.+?session)\s*\((\d{4})\s*(GMT|BST)?\)", line, re.I)
+        if m:
+            cur = {"name": m.group(1).strip(), "time": m.group(2), "gmt": (m.group(3) or "").upper() == "GMT", "matches": []}
+            sessions.append(cur)
+            continue
+        if cur is None:
+            cur = {"name": "Matches", "time": "", "matches": []}
+            sessions.append(cur)
+        line = re.sub(r"^\d+\s+", "", line)
+        sets = re.search(r"\(([^)]*)\)\s*$", line)
+        body = line[: sets.start()].strip() if sets else line
+        r = re.match(r"(.+?)\s+(\d+)\s*-\s*(\d+)\s+(.+)$", body)
+        if r:
+            cur["matches"].append({"a": r.group(1), "b": r.group(4), "score": f"{r.group(2)}-{r.group(3)}"})
+            continue
+        v = re.match(r"(.+?)\s+v\s+(.+)$", body)
+        if v:
+            score = None
+            if sets:  # "A v B (3-2 3-2 3-1)": no total given, so count the sets
+                pairs = re.findall(r"(\d+)-(\d+)", sets.group(1))
+                if pairs:
+                    a = sum(int(x) > int(y) for x, y in pairs)
+                    score = f"{a}-{len(pairs) - a}"
+            cur["matches"].append({"a": v.group(1), "b": v.group(2), "score": score})
+    return sessions
+
+
+class Darts(Module):
+    name = "darts"
+    interval = 900
+
+    def fetch(self):
+        today = dt.date.today()
+        evs = (http_json(f"{TSDB}/eventsday.php?d={today:%Y-%m-%d}&s=Darts", timeout=15) or {}).get("events") or []
+        evs = [e for e in evs if "pdc" in (e.get("strLeague") or "").lower()]
+        out = []
+        for e in evs:
+            title = e.get("strEvent") or "PDC darts"
+            for sp in SPONSORS:
+                title = title.replace(sp, "")
+            out.append({"title": title, "sessions": parse_order(e.get("strResult") or "")})
+        self.interval = 900 if out else 3600
+        self.data = {"events": out, "date": today.isoformat(), "at": time.time()}
+
+    def screens(self, now: dt.datetime) -> list[dict]:
+        out = []
+        for ev in (self.data or {}).get("events", []):
+            if (self.data or {}).get("date") != now.date().isoformat():
+                break
+            played = [(s, m) for s in ev["sessions"] for m in s["matches"] if m["score"]]
+            todo = [(s, m) for s in ev["sessions"] for m in s["matches"] if not m["score"]]
+            base = {"mode": "idle", "layout": "standard", "accent": "#1b5e20", "headline_color": "#ffffff"}
+            label = ascii_text(ev["title"].replace("World Darts Championship", "World Champs").replace("Round ", "R")).upper()
+            if played:
+                res = [f"{surname(m['a'])} {m['score']} {surname(m['b'])}" for _, m in played[::-1][:3]]
+                out.append({**base, "label": label, "headline": ascii_text(res[0]),
+                            "lines": [ascii_text(x) for x in (res[1:] + ["", ""])[:2]], "line_colors": ["#a5d6a7", "#a5d6a7"]})
+            if todo:
+                s, m = todo[0]
+                when = ""
+                if s["time"]:
+                    if s.get("gmt"):  # given in GMT: right for the UK in winter, an hour out in summer
+                        t = dt.datetime.combine(now.date(), dt.time(int(s["time"][:2]), int(s["time"][2:])), dt.timezone.utc).astimezone(now.tzinfo)
+                    else:
+                        t = now.replace(hour=int(s["time"][:2]), minute=int(s["time"][2:]), second=0, microsecond=0)
+                    when = f"{s['name']} {t:%H:%M}" + (f" (in {countdown(t - now)})" if t > now else ", on now")
+                nxt = [f"Then {surname(x['a'])} v {surname(x['b'])}" for _, x in todo[1:2]]
+                out.append({**base, "label": label + "  NEXT", "headline": ascii_text(f"{surname(m['a'])} v {surname(m['b'])}"),
+                            "lines": [ascii_text(when or "Today"), ascii_text((nxt or [""])[0])], "line_colors": ["#ffd54f", "#9a9a9a"]})
+        return out
+
+    def candidates(self, now):
+        return [{"priority": 0, "key": f"darts-{i}", "screen": sc} for i, sc in enumerate(self.screens(now))]
+
+    def preview_screen(self, now):
+        sc = self.screens(now)
+        if sc:
+            return sc[0], None
+        return None, "No PDC darts today" if self.data else "Not loaded yet: give it a few seconds"
+
+    def summary(self, now: dt.datetime) -> list[str]:
+        out = []
+        for ev in (self.data or {}).get("events", []):
+            out.append(ev["title"])
+            for s in ev["sessions"]:
+                for m in s["matches"]:
+                    out.append(f"{s['name'][:9]} {s['time']}: {m['a']} {m['score'] or 'v'} {m['b']}")
+        return out
+
+
+ALL = [Aurora, Warnings, Football, Darts]

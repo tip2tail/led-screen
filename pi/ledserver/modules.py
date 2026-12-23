@@ -310,9 +310,51 @@ class Planes(Module):
     name = "planes"
     interval = 10
 
+    RECENT = "planes-recent.json"
+
     def __init__(self, *a):
         super().__init__(*a)
         self.seen: dict[str, float] = {}  # hex -> first time we showed it
+        self.recent: list[dict] = self.store._load(self.RECENT).get("list", [])
+        self.routes: dict[str, str] = {}
+
+    def route(self, call: str) -> str:
+        """'EDI>LGW' from adsbdb (free, no key), cached; '' if unknown."""
+        call = call.strip().upper()
+        if not call or not any(ch.isdigit() for ch in call):
+            return ""
+        if call not in self.routes:
+            try:
+                r = http_json(f"https://api.adsbdb.com/v0/callsign/{urllib.parse.quote(call)}", timeout=8)
+                fr = r["response"]["flightroute"]
+                self.routes[call] = f"{fr['origin']['iata_code']}>{fr['destination']['iata_code']}"
+            except Exception:
+                self.routes[call] = ""
+        return self.routes[call]
+
+    def remember(self, a: dict) -> None:
+        """Keep the last few planes that came overhead (newest first)."""
+        if any(r["hex"] == a["hex"] and time.time() - r["at"] < 1800 for r in self.recent):
+            return
+        call = (a.get("flight") or a.get("r") or a["hex"]).strip()
+        self.recent.insert(0, {"hex": a["hex"], "at": time.time(), "call": call, "type": a.get("t", ""),
+                               "desc": a.get("desc", ""), "alt": a.get("alt_baro"), "route": self.route(call)})
+        del self.recent[10:]
+        self.store._save(self.RECENT, {"list": self.recent})
+
+    def recent_screen(self, now: dt.datetime) -> dict | None:
+        rs = [r for r in self.recent if time.time() - r["at"] < 86400][:3]
+        if not rs:
+            return None
+
+        def one(r):
+            t = dt.datetime.fromtimestamp(r["at"]).astimezone(now.tzinfo)
+            return t, " ".join(x for x in (r["call"], r["type"], r["route"]) if x)
+        t0, h = one(rs[0])
+        lines = [f"{t:%H:%M} {txt}" for t, txt in map(one, rs[1:])]
+        return {"mode": "idle", "layout": "standard", "label": f"RECENT PLANES  LAST {t0:%H:%M}", "accent": "#0b6e4f",
+                "headline": ascii_text(h), "headline_color": "#ffffff",
+                "lines": [ascii_text(x) for x in (lines + ["", ""])[:2]], "line_colors": ["#ffb000", "#ffb000"]}
 
     def fetch(self):
         s = self.store.get_settings()
@@ -329,8 +371,22 @@ class Planes(Module):
                 near.append({**a, "km": km})
         near.sort(key=lambda a: a["km"])
         self.data = near
+        for a in near:
+            self.remember(a)
 
     def candidates(self, now):
+        out = []
+        if self.cfg().get("recent", True):
+            rs = self.recent_screen(now)
+            if rs:
+                out.append({"priority": 0, "key": "planes-recent", "screen": rs})
+        return self.overhead(now) or out
+
+    def preview_screen(self, now):
+        s = self.recent_screen(now)
+        return (s, None) if s else (None, "No planes have come overhead in the last 24 hours")
+
+    def overhead(self, now):
         if not self.data:
             return []
         c = self.cfg()

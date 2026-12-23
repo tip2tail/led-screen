@@ -716,6 +716,9 @@ def make_handler(app: App):
                     "warnings": [{"level": w["level"], "hazard": w["hazard"], "valid": w["valid"]}
                                  for w in (app.registry["warnings"].data or {}).get("warnings", [])] if "warnings" in app.registry else [],
                     "football": app.registry["football"].summary(local_now()) if "football" in app.registry else [],
+                    "darts": app.registry["darts"].summary(local_now()) if "darts" in app.registry else [],
+                    "planes_recent": [f"{time.strftime('%a %H:%M', time.localtime(r['at']))}  {r['call']} {r['type']} {r['route']}".strip()
+                                      for r in (app.registry["planes"].recent if "planes" in app.registry else [])[:5]],
                 },
                 "flights_usage": app.registry["flights"].usage() if "flights" in app.registry else {},
                 "shares": [{"path": "/t/" + k, "flight": v["flight"], "expires": v["expires"]} for k, v in app.store.shares().items()],
