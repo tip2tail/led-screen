@@ -27,6 +27,22 @@ KEYS = {
         "signup": "https://api-portal.rtt.io/",
         "how": "Register on the RTT API portal and copy your API token.",
     },
+    "tuya_id": {
+        "label": "Smart Life (Tuya) Access ID",
+        "module": "tuya",
+        "free_default": "None: needed only to read Smart Life devices (the EV charger's outlet)",
+        "adds": "Power and energy from Smart Life plugs and chargers, for the EV charging screen",
+        "signup": "https://platform.tuya.com/",
+        "how": "Tuya developer platform > Cloud > your project > Overview: Access ID/Client ID.",
+    },
+    "tuya_secret": {
+        "label": "Smart Life (Tuya) Access Secret",
+        "module": "tuya",
+        "free_default": "None",
+        "adds": "Pairs with the Access ID",
+        "signup": "https://platform.tuya.com/",
+        "how": "Same page: Access Secret/Client Secret.",
+    },
 }
 
 

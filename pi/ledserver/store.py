@@ -48,6 +48,7 @@ DEFAULT_SETTINGS: dict = {
         "warnings": {"enabled": False, "region": "dg", "area": "West Lothian", "alert": True},
         "football": {"enabled": False, "team": "Rangers", "team_id": "257", "live": True},
         "darts": {"enabled": False},
+        "tuya": {"region": "eu"},
         "matter": {"enabled": False, "climate": True, "home": True, "ev_node": "", "ev_rate": 0, "ev_show": True},
     },
     "ota": {"auto": True},

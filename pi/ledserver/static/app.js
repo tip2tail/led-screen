@@ -278,7 +278,7 @@ function render() {
   };
   fillList('#warnings-list', (ex.warnings || []).map(w => w.level[0].toUpperCase() + w.level.slice(1) + ': ' + w.hazard + (w.valid ? ', ' + w.valid : '')), 'No warnings in force');
   fillList('#football-list', ex.football || [], 'Nothing in the next 8 days (or not loaded yet)');
-  renderMatter(ex.matter || [], ex.matter_connected, ex.ev);
+  renderMatter(ex.matter || [], ex.matter_connected, ex.ev, ex.tuya);
   fillList('#darts-list', ex.darts || [], 'No PDC darts today (or not loaded yet)');
   fillList('#planes-recent', ex.planes_recent || [], 'None yet');
 
@@ -380,10 +380,19 @@ $('#bins-preview').onclick = async () => {
 };
 // ---- Matter devices ---------------------------------------------------------------
 let matterEditing = false;
-function renderMatter(devs, connected, ev) {
+function renderMatter(devs, connected, ev, tuya) {
   const sel = $('#ev-node'), keep = sel.value;
-  sel.replaceChildren(new Option('None', ''), ...devs.filter(d => d.watts != null || d.kwh_total != null || d.on != null).map(d => new Option(d.name, String(d.node_id))));
+  const tdevs = tuya?.devices || [];
+  sel.replaceChildren(new Option('None', ''), ...devs.filter(d => d.watts != null || d.kwh_total != null || d.on != null).map(d => new Option(d.name + ' (Matter)', String(d.node_id))),
+    ...tdevs.map(d => new Option(d.name + ' (Smart Life)', 'tuya:' + d.id)));
   sel.value = keep;
+  const tl = $('#tuya-list'); tl.innerHTML = '';
+  for (const d of tdevs) {
+    const r = tuya.readings?.[d.id], li = document.createElement('li');
+    li.textContent = d.name + (d.online ? '' : ' (offline)') + (r ? ': ' + [r.watts != null ? r.watts + ' W' : '', r.kwh_total != null ? r.kwh_total + ' kWh total' : '', r.on != null ? (r.on ? 'on' : 'off') : ''].filter(Boolean).join(', ') : '');
+    tl.append(li);
+  }
+  if (tdevs.length) { const li = document.createElement('li'); li.className = 'muted'; li.textContent = 'Tuya calls since the server started: ' + (tuya.calls || 0); tl.append(li); }
   if (ev) {
     const ses = ev.session, last = ev.last;
     $('#ev-info').textContent = (ses ? 'Charging now: ' + ses.kwh.toFixed(2) + ' kWh so far. ' : last ? 'Last session: ' + last.kwh.toFixed(2) + ' kWh, ended ' + new Date(last.end * 1000).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' }) + '. ' : '')

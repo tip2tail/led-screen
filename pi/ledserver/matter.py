@@ -280,8 +280,13 @@ class Matter(Module):
         month = now.strftime("%Y-%m")
         if st.get("month") != month:
             st.update({"month": month, "month_kwh": 0.0})
-        n = self.nodes.get(int(node)) if node.isdigit() else None
-        d = self.device(n) if n else None
+        if node.startswith("tuya:"):  # a Smart Life device, read through Tuya's cloud
+            tm = self.registry.get("tuya")
+            r = tm.readings.get(node[5:]) if tm else None
+            d = {"online": r.get("online", True), "watts": r["watts"], "kwh_total": r["kwh_total"]} if r and time.time() - r["at"] < 900 else None
+        else:
+            n = self.nodes.get(int(node)) if node.isdigit() else None
+            d = self.device(n) if n else None
         t = time.time()
         watts = (d or {}).get("watts") if d and d["online"] else None
         ses = st.get("session")

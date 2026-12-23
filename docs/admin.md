@@ -212,3 +212,15 @@ The Pi is a second Matter controller next to Google Home, through the **matter.j
 - **Pairing:** in Google Home, open the device > Settings > Linked Matter apps & services > Link apps & services > Use pairing code; type the code into the Smart home card and press Pair. The code is never logged. Names on the display can be changed in the card (stored in `matter-names.json`). Remove takes it off the display's controller only.
 - Service commands: `sudo systemctl status matter-server`, `sudo journalctl -u matter-server -f`.
 - Unverified until the first device is paired: commissioning over Thread from this Pi, and the IKEA sensor's attribute layout.
+
+### EV charging from Smart Life (Tuya) devices
+
+Smart Life plugs and chargers that aren't Matter are read through Tuya's cloud (`pi/ledserver/tuya.py`, stdlib only, HMAC-SHA256 signed requests). Keys: **Access ID** and **Access Secret** from a Tuya developer cloud project, typed into the Smart Life section of the Smart home card (stored in `auth.json`, never logged), plus the data centre (Central Europe for most UK accounts). Once saved, the Smart Life devices appear in the "Charger or its outlet" list; pick one and Save. The Pi asks for that one device's status every 5 minutes, every minute while it draws 100 W or more, so the free monthly quota is plenty. Power comes from `cur_power` (plugs) or `power_total`/`charge_power` (chargers), scaled by the device's own specification.
+
+Getting the keys (Tuya's console changes its wording often, so this is approximate):
+1. Sign up at platform.tuya.com (free).
+2. Cloud > Development > Create Cloud Project: any name, industry "Smart Home", development method "Smart Home", data centre "Central Europe" (or the one your Smart Life account uses). Accept the default API services (IoT Core and Authorization must be there).
+3. In the project: Devices > Link App Account > Add App Account, and scan the QR code with the Smart Life app (Me > the scan icon at the top). Your devices appear in the project.
+4. Overview: copy the Access ID and Access Secret into the admin.
+
+Expiry: the free IoT Core trial runs for up to 6 months (new accounts may start with 1); extend it from Cloud > Cloud Services > IoT Core > View Details before it runs out. When it lapses, the EV screen stops updating and the card shows a Tuya error. A local, cloud-free alternative (tinytuya, one-time key fetch) would need a Python package installed on the Pi.

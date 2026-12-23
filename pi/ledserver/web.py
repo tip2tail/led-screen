@@ -407,7 +407,14 @@ def make_handler(app: App):
                     return self.send(400, {"error": "bad request"})
                 if name not in keys.KEYS:
                     return self.send(400, {"error": "unknown key"})
-                ok, msg = keys.test(name, app.store.get_key(name))
+                if name in ("tuya_id", "tuya_secret"):
+                    from . import tuya
+                    ok, msg = tuya.test(app.store.get_key("tuya_id"), app.store.get_key("tuya_secret"),
+                                        app.store.get_settings()["modules"]["tuya"].get("region", "eu"))
+                    if not (app.store.get_key("tuya_id") and app.store.get_key("tuya_secret")):
+                        ok, msg = False, "save both the Access ID and the Access Secret first"
+                else:
+                    ok, msg = keys.test(name, app.store.get_key(name))
                 event("activity", f"API key {keys.KEYS[name]['label']} tested: {msg}", "info" if ok else "warn", who=self.who())
                 return self.send(200, {"ok": ok, "message": msg})
             if path == "/api/matter":
@@ -751,6 +758,8 @@ def make_handler(app: App):
                     "darts": app.registry["darts"].summary(local_now()) if "darts" in app.registry else [],
                     "matter": app.registry["matter"].devices() if "matter" in app.registry else [],
                     "ev": app.registry["matter"].ev_state() if "matter" in app.registry else {},
+                    "tuya": {"devices": app.registry["tuya"].list, "readings": app.registry["tuya"].readings,
+                             "calls": (app.registry["tuya"].data or {}).get("calls", 0)} if "tuya" in app.registry else {},
                     "matter_connected": bool("matter" in app.registry and app.registry["matter"].ws),
                     "planes_recent": [f"{time.strftime('%a %H:%M', time.localtime(r['at']))}  {r['call']} {r['type']} {r['route']}".strip()
                                       for r in (app.registry["planes"].recent if "planes" in app.registry else [])[:5]],

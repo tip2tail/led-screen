@@ -1148,9 +1148,9 @@ ALL = [Clock, Weather, F1, Planes, Trains, Bins, Flights, Holidays, Airports]
 
 
 def start_all(store) -> dict:
-    from . import extra, matter  # aurora, warnings, football, darts; Matter devices
+    from . import extra, matter, tuya  # aurora, warnings, football, darts; Matter; Smart Life
     registry: dict = {}
-    for cls in ALL + extra.ALL + [matter.Matter]:
+    for cls in ALL + extra.ALL + [matter.Matter, tuya.Tuya]:
         registry[cls.name] = cls(store, registry)
     for m in registry.values():
         threading.Thread(target=m.run, name=f"module-{m.name}", daemon=True).start()
