@@ -129,7 +129,11 @@ function render() {
     ...(d.fw ? [chip('Firmware ' + d.fw)] : []),
     chip(s.auth?.method === 'access' ? 'Signed in as ' + s.auth.user : 'Password login'));
   $('#logout').dataset.access = s.auth?.method === 'access' ? '1' : '';
-  $('#now-showing').textContent = 'Showing: ' + (s.key || '?') + (online ? '' : ' (the board is not polling; this is what it would show)');
+  $('#now-showing').textContent = 'Showing: ' + (s.key || '?') + (s.rotation?.paused ? ' (paused' + (s.key !== s.rotation.paused ? ': back to ' + s.rotation.paused + ' after this' : '') + ')' : '') + (online ? '' : ' (the board is not polling; this is what it would show)');
+  const pb = $('#rot-pause'), paused = !!s.rotation?.paused;
+  pb.dataset.rot = paused ? 'resume' : 'pause'; pb.innerHTML = paused ? '&#9654;' : '&#10074;&#10074;';
+  pb.setAttribute('aria-label', paused ? 'Resume rotation' : 'Pause on this screen'); pb.title = pb.getAttribute('aria-label');
+  pb.classList.toggle('on', paused);
 
   const ul = $('#msg-list'); ul.innerHTML = '';
   if (!s.messages.length) ul.innerHTML = '<li class="muted">None</li>';
@@ -360,6 +364,12 @@ $('#bins-preview').onclick = async () => {
   try { await api('POST', '/api/preview', { key: stop ? 'stop' : 'bins', seconds: 30 }); $('#bins-preview-result').textContent = stop ? 'Stopped' : 'On the display for 30 s'; refresh(); }
   catch (err) { $('#bins-preview-result').textContent = 'Error: ' + err.message; }
   setTimeout(() => $('#bins-preview-result').textContent = '', 5000);
+};
+for (const b of document.querySelectorAll('[data-rot]')) b.onclick = async () => {
+  b.disabled = true;
+  try { await api('POST', '/api/rotation', { action: b.dataset.rot }); await refresh(); }
+  catch (err) { $('#now-showing').textContent = 'Error: ' + err.message; }
+  b.disabled = false;
 };
 $('#test-pattern').onclick = async () => {
   try { const r = await api('POST', '/api/test-pattern', { seconds: 15 }); $('#test-result').textContent = 'Sent: test pattern for ' + r.seconds + ' s'; }

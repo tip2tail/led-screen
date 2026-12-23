@@ -185,3 +185,7 @@ The admin is an installable web app: `/manifest.webmanifest` (standalone, theme 
 
 - Android (Chrome): open https://screen.markyoung.my, menu > Install app (or Add to Home screen).
 - iPhone (Safari): Share > Add to Home Screen.
+
+## Previous / pause / next
+
+Under the live view: previous screen, pause and next screen. They step the idle rotation, and the new screen gets a full rotate period. Pause holds the current idle screen until you press play. Alerts (messages marked alert, F1 live, planes, passing trains, flight tracking) still interrupt while paused, then the held screen comes back. If the held screen goes away (switched off or expired), rotation carries on by itself. The case button is the same as next. API: `POST /api/rotation {"action": "prev"|"next"|"pause"|"resume"}`.

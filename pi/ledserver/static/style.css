@@ -158,3 +158,10 @@ input[readonly] { background: transparent; border-color: transparent; color: var
 .suggest li { display: flex; gap: 12px; align-items: baseline; padding: 9px 12px; cursor: pointer; }
 .suggest li b { min-width: 3em; font-family: ui-monospace, monospace; color: #ffb000; }
 .suggest li:hover, .suggest li[aria-selected=true] { background: #2c2c2c; }
+
+/* ---- previous / pause / next under the live view ---- */
+.nowbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.nowbar p { margin: 6px 0; }
+.rot { display: flex; gap: 6px; }
+.rot button { min-width: 3.2em; height: 2.4em; padding: 0 12px; font-size: 1em; letter-spacing: -2px; }
+.rot button.on { border-color: #ffb000; color: #ffb000; }

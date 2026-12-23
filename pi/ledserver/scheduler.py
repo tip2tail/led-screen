@@ -42,11 +42,32 @@ def message_screen(m: dict) -> dict:
 
 
 class Scheduler:
-    skip = 0  # case-button presses move the idle rotation on
+    skip = 0  # counts manual steps; a step also cancels a running preview
 
     def __init__(self, store, registry):
         self.store = store
         self.registry = registry
+        self.index = 0          # position in the idle rotation
+        self.changed_at = time.time()
+        self.paused = None      # key of the idle screen held on screen, or None
+        self.idle_keys: list[str] = []
+
+    def step(self, by: int):
+        """Previous (-1) or next (+1) idle screen; the new one gets a full rotate period."""
+        self.skip += 1
+        if self.paused and self.paused in self.idle_keys:
+            self.index = self.idle_keys.index(self.paused)
+        self.index += by
+        self.changed_at = time.time()
+        if self.paused and self.idle_keys:
+            self.paused = self.idle_keys[self.index % len(self.idle_keys)]
+
+    def pause(self, on: bool):
+        if on and self.idle_keys:
+            self.paused = self.idle_keys[self.index % len(self.idle_keys)]
+        else:
+            self.paused = None
+            self.changed_at = time.time()
 
     def candidates(self, now) -> list[dict]:
         out = []
@@ -61,12 +82,27 @@ class Scheduler:
                     self.store.set_module_status(mod.name, False, f"screen: {type(e).__name__}: {e}")
         return out
 
+    def _rotate(self, idle: list[dict], period: int) -> dict:
+        keys = [c["key"] for c in idle]
+        if self.paused in keys:  # held: alerts still interrupt, then this comes back
+            self.index = keys.index(self.paused)
+            return idle[self.index]
+        if self.paused:  # the held screen has gone (switched off, expired): carry on rotating
+            self.paused = None
+            self.changed_at = time.time()
+        now = time.time()
+        if now - self.changed_at >= period:
+            self.index += int((now - self.changed_at) // period)
+            self.changed_at = now
+        return idle[self.index % len(idle)]
+
     def current(self) -> dict:
         """The full feed for the board: screen fields plus a "device" block."""
         s = self.store.get_settings()
         now = local_now()
         cands = self.candidates(now)
         alerts = sorted((c for c in cands if c["priority"] > 0), key=lambda c: -c["priority"])
+        self.idle_keys = sorted(c["key"] for c in cands if c["priority"] == 0)
         preview = self.store.preview
         if preview and preview["until"] > time.time() and self.skip == preview.get("skip_at", self.skip):
             preview.setdefault("skip_at", self.skip)
@@ -76,8 +112,7 @@ class Scheduler:
         else:
             idle = sorted((c for c in cands if c["priority"] == 0), key=lambda c: c["key"])
             if idle:
-                slot = int(time.time() // s["display"]["rotate_seconds"]) + self.skip
-                pick = idle[slot % len(idle)]
+                pick = self._rotate(idle, s["display"]["rotate_seconds"])
             else:
                 pick = {"key": "blank", "screen": {"label": "LED DISPLAY", "headline": "No screens on"}}
         night = night_state(s, now, self.store.last_presence)

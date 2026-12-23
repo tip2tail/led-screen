@@ -410,6 +410,23 @@ def make_handler(app: App):
                 ok, msg = keys.test(name, app.store.get_key(name))
                 event("activity", f"API key {keys.KEYS[name]['label']} tested: {msg}", "info" if ok else "warn", who=self.who())
                 return self.send(200, {"ok": ok, "message": msg})
+            if path == "/api/rotation":
+                # {"action": "prev" | "next" | "pause" | "resume"}
+                try:
+                    action = str(self.json_body().get("action", ""))
+                except (ValueError, AttributeError):
+                    return self.send(400, {"error": "bad request"})
+                if action not in ("prev", "next", "pause", "resume"):
+                    return self.send(400, {"error": "action must be prev, next, pause or resume"})
+                sch = app.scheduler
+                if action in ("prev", "next"):
+                    sch.step(-1 if action == "prev" else 1)
+                else:
+                    sch.pause(action == "pause")
+                sch.current()
+                event("activity", {"prev": "Previous screen", "next": "Next screen", "pause": "Rotation paused",
+                                   "resume": "Rotation resumed"}[action], who=self.who())
+                return self.send(200, {"ok": True, "paused": sch.paused, "key": app.store.current.get("key")})
             if path == "/api/share":
                 # {"action": "create"} -> a link for the next flight, valid until 6 h after landing
                 # {"action": "stop"} -> switch every link off
@@ -503,7 +520,7 @@ def make_handler(app: App):
             if button is not None:
                 last = app.store.device.get("button")
                 if last is not None and button != last:  # a short press: next screen, and wake
-                    app.scheduler.skip += 1
+                    app.scheduler.step(1)
                     app.store.last_presence = time.time()
                     event("activity", "Case button pressed: next screen", who="board")
             presence = h.get("X-Device-Presence") == "1"
@@ -679,6 +696,10 @@ def make_handler(app: App):
                 "auth": {"method": "access", "user": self.access_user()} if (app.access() and self.via_proxy())
                         else {"method": "password"},
                 "feed": feed, "key": cur.get("key"), "night": cur.get("night"),
+                "rotation": {"paused": app.scheduler.paused, "count": len(app.scheduler.idle_keys),
+                             "period": app.store.get_settings()["display"]["rotate_seconds"],
+                             "left": max(0, app.store.get_settings()["display"]["rotate_seconds"]
+                                         - (time.time() - app.scheduler.changed_at))},
                 "settings": app.store.get_settings(),
                 "messages": app.store.active_messages(),
                 "device": app.store.device,
