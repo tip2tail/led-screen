@@ -237,7 +237,8 @@ class Matter(Module):
             return None
 
         def one(d):
-            return f"{d['name']} {d['temp']:.1f}C" + (f" {d['humidity']:.0f}%" if d["humidity"] is not None else "")
+            # the reading first, so it's in view straight away however long the name is
+            return f"{d['temp']:.1f}C" + (f" {d['humidity']:.0f}%" if d["humidity"] is not None else "") + f"  {d['name']}"
         return {"mode": "idle", "layout": "standard", "label": "INDOORS", "accent": "#00838f",
                 "headline": ascii_text(one(sensors[0])), "headline_color": "#ffffff",
                 "lines": ([ascii_text(one(d)) for d in sensors[1:3]] + ["", ""])[:2],

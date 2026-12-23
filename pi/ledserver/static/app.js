@@ -399,7 +399,7 @@ function renderMatter(devs, connected) {
     const rm = document.createElement('button'); rm.type = 'button'; rm.className = 'quiet'; rm.textContent = 'Remove';
     rm.onclick = async () => { if (!confirm('Remove ' + d.name + ' from the display? It stays in Google Home.')) return; try { await api('POST', '/api/matter', { action: 'remove', node: d.node_id }); refresh(); } catch (e) { alert(e.message); } };
     const cells = [name, d.product || '', now || '…', rm].map(x => { const td = document.createElement('td'); td.append(x); return td; });
-    tr.append(...cells); labelCells(tr); tb.append(tr);
+    tr.append(...cells); tb.append(tr); labelCells(tr);
   }
 }
 $('#matter-pair').onclick = async () => {
