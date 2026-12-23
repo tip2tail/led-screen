@@ -278,6 +278,7 @@ function render() {
   };
   fillList('#warnings-list', (ex.warnings || []).map(w => w.level[0].toUpperCase() + w.level.slice(1) + ': ' + w.hazard + (w.valid ? ', ' + w.valid : '')), 'No warnings in force');
   fillList('#football-list', ex.football || [], 'Nothing in the next 8 days (or not loaded yet)');
+  renderMatter(ex.matter || [], ex.matter_connected);
   fillList('#darts-list', ex.darts || [], 'No PDC darts today (or not loaded yet)');
   fillList('#planes-recent', ex.planes_recent || [], 'None yet');
 
@@ -376,6 +377,38 @@ $('#bins-preview').onclick = async () => {
   try { await api('POST', '/api/preview', { key: stop ? 'stop' : 'bins', seconds: 30 }); $('#bins-preview-result').textContent = stop ? 'Stopped' : 'On the display for 30 s'; refresh(); }
   catch (err) { $('#bins-preview-result').textContent = 'Error: ' + err.message; }
   setTimeout(() => $('#bins-preview-result').textContent = '', 5000);
+};
+// ---- Matter devices ---------------------------------------------------------------
+let matterEditing = false;
+function renderMatter(devs, connected) {
+  if (matterEditing) return;
+  const tb = $('#matter-devices'); tb.innerHTML = '';
+  if (!devs.length) {
+    const tr = document.createElement('tr'), td = document.createElement('td'); td.colSpan = 4;
+    td.textContent = connected ? 'No devices paired yet' : 'Not connected to the Matter server yet (switch the card on and save)';
+    tr.append(td); tb.append(tr); return;
+  }
+  for (const d of devs) {
+    const tr = document.createElement('tr');
+    const name = document.createElement('input'); name.value = d.name; name.maxLength = 24; name.setAttribute('aria-label', 'Name on the display');
+    name.onfocus = () => matterEditing = true;
+    name.onchange = async () => { try { await api('POST', '/api/matter', { action: 'rename', node: d.node_id, name: name.value }); } catch (e) { alert(e.message); } matterEditing = false; };
+    name.onblur = () => setTimeout(() => matterEditing = false, 300);
+    const now = [d.online ? '' : 'offline', d.temp != null ? d.temp.toFixed(1) + ' °C' : '', d.humidity != null ? Math.round(d.humidity) + '%' : '',
+      d.on != null ? (d.on ? 'on' : 'off') : '', d.watts ? d.watts + ' W' : '', d.battery != null ? 'battery ' + d.battery + '%' : ''].filter(Boolean).join(', ');
+    const rm = document.createElement('button'); rm.type = 'button'; rm.className = 'quiet'; rm.textContent = 'Remove';
+    rm.onclick = async () => { if (!confirm('Remove ' + d.name + ' from the display? It stays in Google Home.')) return; try { await api('POST', '/api/matter', { action: 'remove', node: d.node_id }); refresh(); } catch (e) { alert(e.message); } };
+    const cells = [name, d.product || '', now || '…', rm].map(x => { const td = document.createElement('td'); td.append(x); return td; });
+    tr.append(...cells); labelCells(tr); tb.append(tr);
+  }
+}
+$('#matter-pair').onclick = async () => {
+  const code = $('#matter-code').value.trim(), out = $('#matter-result');
+  if (!code) { out.textContent = 'Type the pairing code first'; return; }
+  $('#matter-pair').disabled = true; out.textContent = 'Pairing: this can take a minute…';
+  try { const r = await api('POST', '/api/matter', { action: 'pair', code }); out.textContent = 'Paired: ' + r.name; $('#matter-code').value = ''; refresh(); }
+  catch (e) { out.textContent = 'Error: ' + e.message; }
+  $('#matter-pair').disabled = false;
 };
 for (const b of document.querySelectorAll('[data-rot]')) b.onclick = async () => {
   b.disabled = true;

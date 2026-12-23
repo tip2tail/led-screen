@@ -37,7 +37,7 @@ from . import __version__
 from .access import AccessVerifier
 from . import eventlog, keys
 from .eventlog import event
-from .modules import local_now
+from .modules import ascii_text, local_now
 
 STATIC = Path(__file__).parent / "static"
 SESSION_DAYS = 7
@@ -410,6 +410,38 @@ def make_handler(app: App):
                 ok, msg = keys.test(name, app.store.get_key(name))
                 event("activity", f"API key {keys.KEYS[name]['label']} tested: {msg}", "info" if ok else "warn", who=self.who())
                 return self.send(200, {"ok": ok, "message": msg})
+            if path == "/api/matter":
+                # {"action": "pair", "code": "..."} | {"action": "rename", "node": 1, "name": "Lounge"} | {"action": "remove", "node": 1}
+                mt = app.registry.get("matter")
+                try:
+                    b = self.json_body()
+                    action = str(b.get("action", ""))
+                except (ValueError, AttributeError):
+                    return self.send(400, {"error": "bad request"})
+                if not mt or not mt.enabled():
+                    return self.send(400, {"error": "Switch the Matter card on and save first"})
+                try:
+                    if action == "pair":
+                        code = str(b.get("code", "")).strip()
+                        if not (code.upper().startswith("MT:") or 11 <= sum(ch.isdigit() for ch in code) <= 21):
+                            return self.send(400, {"error": "That doesn't look like a Matter pairing code (11 or 21 digits, or MT:...)"})
+                        event("activity", "Matter pairing started", who=self.who())  # never log the code
+                        r = mt.commission(code)
+                        event("activity", f"Matter device paired: {r['name']}", who=self.who())
+                        return self.send(200, {"ok": True, **r})
+                    node = int(b.get("node"))
+                    if action == "rename":
+                        mt.rename(node, ascii_text(str(b.get("name", ""))).strip())
+                        return self.send(200, {"ok": True})
+                    if action == "remove":
+                        mt.remove(node)
+                        event("activity", f"Matter device {node} removed", who=self.who())
+                        return self.send(200, {"ok": True})
+                except (TypeError, ValueError):
+                    return self.send(400, {"error": "bad request"})
+                except Exception as e:
+                    return self.send(502, {"error": f"Matter: {e}"})
+                return self.send(400, {"error": "unknown action"})
             if path == "/api/rotation":
                 # {"action": "prev" | "next" | "pause" | "resume"}
                 try:
@@ -717,6 +749,8 @@ def make_handler(app: App):
                                  for w in (app.registry["warnings"].data or {}).get("warnings", [])] if "warnings" in app.registry else [],
                     "football": app.registry["football"].summary(local_now()) if "football" in app.registry else [],
                     "darts": app.registry["darts"].summary(local_now()) if "darts" in app.registry else [],
+                    "matter": app.registry["matter"].devices() if "matter" in app.registry else [],
+                    "matter_connected": bool("matter" in app.registry and app.registry["matter"].ws),
                     "planes_recent": [f"{time.strftime('%a %H:%M', time.localtime(r['at']))}  {r['call']} {r['type']} {r['route']}".strip()
                                       for r in (app.registry["planes"].recent if "planes" in app.registry else [])[:5]],
                 },
