@@ -430,9 +430,10 @@
     <div class="tab" id="tab-devices" hidden>
       <div class="card">
         <h2>Smart devices</h2>
-        <p class="muted">Your Matter devices paired with the display, and your Smart Life devices. Switching here is the same as in their apps. The EV outlet and the fireplace ask before switching. <button type="button" id="dev-refresh" class="quiet">Refresh</button></p>
+        <p class="muted">Your Matter devices paired with the display, and your Smart Life devices. Switching here is the same as in their apps. Type a room against any device to group them; rooms from the Smart Life app are filled in to start with. The EV outlet and the fireplace ask before switching. <button type="button" id="dev-refresh" class="quiet">Refresh</button></p>
         <p class="muted bad" id="dev-errors"></p>
         <ul id="dev-list" class="devlist"></ul>
+        <datalist id="dev-rooms"></datalist>
         <p class="muted">If Smart Life refuses to switch things, its link was made read-only: in the Tuya developer console open your project, Devices &gt; Link App Account, and change the linked account's device permission to "Controllable" (or unlink and link it again choosing that).</p>
       </div>
     </div>

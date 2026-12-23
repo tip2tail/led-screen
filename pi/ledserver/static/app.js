@@ -363,39 +363,61 @@ async function loadDevices() {
   try { r = await api('GET', '/api/devices'); } catch (e) { ul.firstChild.textContent = 'Error: ' + e.message; return; }
   $('#dev-errors').textContent = (r.errors || []).join('; ');
   ul.innerHTML = '';
-  if (!r.devices.length) ul.append(Object.assign(document.createElement('li'), { textContent: 'No switchable devices yet', className: 'muted' }));
-  for (const d of r.devices) {
-    const li = document.createElement('li'), name = document.createElement('span'), ctl = document.createElement('span');
-    name.className = 'dname'; ctl.className = 'dctl';
-    name.textContent = d.name + (d.online ? '' : ' (offline)') + (d.watts ? ' · ' + d.watts + ' W' : '') + (d.source === 'matter' ? ' · Matter' : '');
-    const send = async (action, value, el) => {
-      if (el) el.disabled = true;
-      try { await api('POST', '/api/devices', { source: d.source, id: d.id, action, value }); }
-      catch (e) { alert(e.message); }
-      setTimeout(loadDevices, 1500);
-    };
-    if ('on' in d) {
-      const lab = document.createElement('label'), sw = document.createElement('input');
-      sw.type = 'checkbox'; sw.setAttribute('role', 'switch'); sw.checked = d.on; sw.disabled = !d.online; sw.setAttribute('aria-label', d.name);
-      sw.onchange = () => {
-        const msg = sw.checked ? d.confirm_on : d.confirm_off;
-        if (msg && !confirm(msg)) { sw.checked = !sw.checked; return; }
-        send(sw.checked ? 'on' : 'off', null, sw);
-      };
-      lab.className = 'check'; lab.append(sw); ctl.append(lab);
-    }
-    if (d.bright) {
-      const rg = document.createElement('input');
-      rg.type = 'range'; rg.min = d.bright.min; rg.max = d.bright.max; rg.value = d.bright.value ?? d.bright.max; rg.disabled = !d.online;
-      rg.setAttribute('aria-label', d.name + ' brightness'); rg.onchange = () => send('bright', Number(rg.value), rg);
-      ctl.append(rg);
-    }
-    for (const a of d.blinds || []) {
-      const b = document.createElement('button'); b.type = 'button'; b.className = 'quiet'; b.disabled = !d.online;
-      b.textContent = { open: 'Open', close: 'Close', stop: 'Stop' }[a] || a; b.onclick = () => send(a, null, b); ctl.append(b);
-    }
-    li.append(name, ctl); ul.append(li);
+  if (!r.devices.length) ul.append(Object.assign(document.createElement('li'), { textContent: 'No devices yet', className: 'muted' }));
+  const rooms = [...new Set(r.devices.map(d => d.room).filter(Boolean))].sort();
+  const dl = $('#dev-rooms'); dl.replaceChildren(...rooms.map(x => new Option(x)));
+  const groups = [...rooms, ''];
+  for (const room of groups) {
+    const devs = r.devices.filter(d => (d.room || '') === room);
+    if (!devs.length) continue;
+    const h = document.createElement('li'); h.className = 'droom'; h.textContent = room || 'No room yet'; ul.append(h);
+    for (const d of devs) ul.append(deviceRow(d));
   }
+}
+function deviceRow(d) {
+  const li = document.createElement('li'), name = document.createElement('span'), ctl = document.createElement('span');
+  name.className = 'dname'; ctl.className = 'dctl';
+  const icon = document.createElement('span');
+  icon.className = 'dsrc ' + d.source; icon.textContent = d.source === 'matter' ? 'M' : 'SL';
+  icon.title = d.source === 'matter' ? 'Matter' : 'Smart Life'; icon.setAttribute('aria-label', icon.title + ':');
+  const txt = document.createElement('span');
+  const controllable = 'on' in d || d.bright || (d.blinds || []).length;
+  txt.textContent = d.name + (d.online ? '' : ' (offline)') + (d.reading ? ' · ' + d.reading : '') + (d.watts ? ' · ' + d.watts + ' W' : '')
+    + (controllable ? '' : ' · linked, nothing to switch');
+  name.append(icon, txt);
+  const send = async (action, value, el) => {
+    if (el) el.disabled = true;
+    try { await api('POST', '/api/devices', { source: d.source, id: d.id, action, value }); }
+    catch (e) { alert(e.message); }
+    setTimeout(loadDevices, 1500);
+  };
+  const room = document.createElement('input');
+  room.value = d.room || ''; room.placeholder = 'Room'; room.maxLength = 30; room.setAttribute('list', 'dev-rooms'); room.className = 'droom-in';
+  room.setAttribute('aria-label', d.name + ' room');
+  room.onchange = async () => { try { await api('POST', '/api/devices', { source: d.source, id: d.id, action: 'room', value: room.value }); loadDevices(); } catch (e) { alert(e.message); } };
+  ctl.append(room);
+  if ('on' in d) {
+    const lab = document.createElement('label'), sw = document.createElement('input');
+    sw.type = 'checkbox'; sw.setAttribute('role', 'switch'); sw.checked = d.on; sw.disabled = !d.online; sw.setAttribute('aria-label', d.name);
+    sw.onchange = () => {
+      const msg = sw.checked ? d.confirm_on : d.confirm_off;
+      if (msg && !confirm(msg)) { sw.checked = !sw.checked; return; }
+      send(sw.checked ? 'on' : 'off', null, sw);
+    };
+    lab.className = 'check'; lab.append(sw); ctl.append(lab);
+  }
+  if (d.bright) {
+    const rg = document.createElement('input');
+    rg.type = 'range'; rg.min = d.bright.min; rg.max = d.bright.max; rg.value = d.bright.value ?? d.bright.max; rg.disabled = !d.online;
+    rg.setAttribute('aria-label', d.name + ' brightness'); rg.onchange = () => send('bright', Number(rg.value), rg);
+    ctl.append(rg);
+  }
+  for (const a of d.blinds || []) {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'quiet'; b.disabled = !d.online;
+    b.textContent = { open: 'Open', close: 'Close', stop: 'Stop' }[a] || a; b.onclick = () => send(a, null, b); ctl.append(b);
+  }
+  li.append(name, ctl);
+  return li;
 }
 $('#dev-refresh').onclick = loadDevices;
 

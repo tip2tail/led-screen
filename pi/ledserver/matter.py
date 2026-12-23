@@ -202,9 +202,11 @@ class Matter(Module):
         out = []
         for n in self.nodes.values():
             d = self.device(n)
-            if d["on"] is None:
-                continue
-            item = {"source": "matter", "id": str(d["node_id"]), "name": d["name"], "online": d["online"], "on": d["on"]}
+            item = {"source": "matter", "id": str(d["node_id"]), "name": d["name"], "online": d["online"]}
+            if d["on"] is not None:
+                item["on"] = d["on"]
+            if d["temp"] is not None:
+                item["reading"] = f"{d['temp']:.1f} °C" + (f", {d['humidity']:.0f}%" if d["humidity"] is not None else "")
             lvl = next((v for k, v in n.get("attributes", {}).items() if k.split("/")[1:] == ["8", "0"]), None)
             if isinstance(lvl, int):
                 item["bright"] = {"min": 1, "max": 254, "value": lvl}

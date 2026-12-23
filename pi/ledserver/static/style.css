@@ -173,3 +173,9 @@ input[readonly] { background: transparent; border-color: transparent; color: var
 .devlist .dctl { display: flex; align-items: center; gap: 10px; }
 .devlist .dctl label.check { margin: 0; }
 .devlist input[type=range] { width: 140px; }
+.devlist li.droom { font-weight: 600; color: #ffb000; border-top: none; padding: 16px 0 4px; }
+.devlist .droom-in { width: 9em; height: 2em; }
+.devlist .dname { display: flex; align-items: center; gap: 8px; }
+.devlist .dsrc { display: inline-flex; align-items: center; justify-content: center; min-width: 2.2em; height: 1.5em; padding: 0 4px; border-radius: 6px; font-size: .75em; font-weight: 700; color: #fff; }
+.devlist .dsrc.matter { background: #5e35b1; }
+.devlist .dsrc.tuya { background: #ef6c00; }

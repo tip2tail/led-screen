@@ -377,6 +377,9 @@ def make_handler(app: App):
                         out += tm.controls.list()
                     except Exception as e:
                         errors.append(f"Smart Life: {e}")
+                rooms = app.store._load("rooms.json")
+                for d in out:  # a room set here wins; else the Smart Life app's room
+                    d["room"] = rooms.get(f"{d['source']}:{d['id']}", d.pop("app_room", ""))
                 return self.send(200, {"devices": out, "errors": errors})
             if path == "/api/stations":  # [[code, name], ...] for the trains card's search
                 if not self.logged_in():
@@ -437,6 +440,17 @@ def make_handler(app: App):
                     src, did, action = str(b["source"]), str(b["id"]), str(b["action"])
                 except (KeyError, ValueError, TypeError, AttributeError):
                     return self.send(400, {"error": "bad request"})
+                if action == "room":  # {"action": "room", "value": "Living room"}; empty clears it
+                    if src not in ("tuya", "matter") or len(did) > 64:
+                        return self.send(400, {"error": "bad request"})
+                    rooms = app.store._load("rooms.json")
+                    room = ascii_text(str(b.get("value") or "")).strip()[:30]
+                    if room:
+                        rooms[f"{src}:{did}"] = room
+                    else:
+                        rooms.pop(f"{src}:{did}", None)
+                    app.store._save("rooms.json", rooms)
+                    return self.send(200, {"ok": True})
                 try:
                     if src == "tuya" and "tuya" in app.registry and app.registry["tuya"].enabled():
                         app.registry["tuya"].controls.act(did, action, b.get("value"))

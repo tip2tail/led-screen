@@ -158,6 +158,7 @@ class Tuya(Module):
         self.readings: dict[str, dict] = {}
         self._scales: dict[str, dict] = {}
         self.controls = Controls(self)
+        self.app_rooms: dict[str, str] = {}
 
     def enabled(self) -> bool:
         on = self.store.get_settings()["modules"]["tuya"].get("enabled", True)
@@ -208,9 +209,19 @@ class Tuya(Module):
     def fetch(self):
         c = self.make_client()
         if time.time() - self.list_at > 6 * 3600 or not self.list:
+            raw = c.devices()
             self.list = [{"id": d["id"], "name": d.get("name", d["id"]), "category": d.get("category", ""),
-                          "online": d.get("online", True)} for d in c.devices()]
+                          "online": d.get("online", True)} for d in raw]  # never keep local_key and the like
             self.list_at = time.time()
+            self.app_rooms = {}
+            for home in {d.get("owner_id") for d in raw if d.get("owner_id")}:
+                try:  # the rooms set up in the Smart Life app, as a starting point for the Devices tab
+                    r = c.get(f"/v1.0/homes/{home}/rooms")
+                    for room in (r.get("rooms", []) if isinstance(r, dict) else r or []):
+                        for d in c.get(f"/v1.0/homes/{home}/rooms/{room['room_id']}/devices") or []:
+                            self.app_rooms[d["id"]] = room.get("name", "")
+                except Exception:
+                    pass
         dev = self.wanted()
         if dev:
             if dev not in self._scales:
@@ -256,20 +267,25 @@ class Controls:
             s = st.get(d["id"], {})
             sw = next((k for k in SWITCH_CODES if k in f), None)
             br = next((k for k in BRIGHT_CODES if k in f), None)
-            item = {"source": "tuya", "id": d["id"], "name": d["name"], "online": d["online"], "category": d["category"]}
+            item = {"source": "tuya", "id": d["id"], "name": d["name"], "online": d["online"], "category": d["category"],
+                    "app_room": m.app_rooms.get(d["id"], "")}
             if sw:
                 item["on"] = bool(s.get(sw))
             if br:
                 v = f[br]["values"]
                 item["bright"] = {"min": v.get("min", 10), "max": v.get("max", 1000), "value": s.get(br)}
             if "control" in f:
-                item["blinds"] = f["control"]["values"].get("range", ["open", "stop", "close"])
+                item["blinds"] = [a for a in ("open", "stop", "close") if a in f["control"]["values"].get("range", ["open", "stop", "close"])]
                 if "percent_state" in s:
                     item["percent"] = s["percent_state"]
             if d["id"] == ev:
                 item["confirm_off"] = "This is the EV charger's outlet: switching it off stops any charge."
             if d["category"] in CONFIRM_CATEGORIES:
                 item["confirm_on"] = f"This is {CONFIRM_CATEGORIES[d['category']]}: switch it on?"
+            if d["category"] == "ywbj" and "smoke_sensor_status" in s:  # smoke alarm
+                item["reading"] = "smoke!" if s["smoke_sensor_status"] == "alarm" else "all clear"
+            if "battery_percentage" in s:
+                item["reading"] = (item.get("reading", "") + f", battery {s['battery_percentage']}%").lstrip(", ")
             if "cur_power" in s:
                 item["watts"] = round(s["cur_power"] / 10)
             out.append(item)
