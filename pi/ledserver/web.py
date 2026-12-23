@@ -668,6 +668,10 @@ def make_handler(app: App):
                     screen = m.screen(up[0], now.date()) if up else None
                 if not screen:
                     return self.send(400, {"error": "Nothing coming up: add one and press Save first"})
+            elif key in app.registry and hasattr(app.registry[key], "preview_screen"):
+                screen, why = app.registry[key].preview_screen(local_now())
+                if not screen:
+                    return self.send(400, {"error": why})
             else:
                 return self.send(400, {"error": "unknown screen"})
             app.store.preview = {"key": key, "screen": screen, "until": time.time() + secs}
@@ -707,6 +711,12 @@ def make_handler(app: App):
                 "bins_upcoming": app.registry["bins"].upcoming(dt.date.today()) if "bins" in app.registry else [],
                 "keys": keys.status(app.store),
                 "trains": app.registry["trains"].summary() if "trains" in app.registry else {},
+                "extra": {
+                    "aurora": (app.registry["aurora"].data or {}).get("level") if "aurora" in app.registry else None,
+                    "warnings": [{"level": w["level"], "hazard": w["hazard"], "valid": w["valid"]}
+                                 for w in (app.registry["warnings"].data or {}).get("warnings", [])] if "warnings" in app.registry else [],
+                    "football": app.registry["football"].summary(local_now()) if "football" in app.registry else [],
+                },
                 "flights_usage": app.registry["flights"].usage() if "flights" in app.registry else {},
                 "shares": [{"path": "/t/" + k, "flight": v["flight"], "expires": v["expires"]} for k, v in app.store.shares().items()],
                 "flights": [{"flight": f.get("flight"), "date": f.get("date"), "info": f["info"]}

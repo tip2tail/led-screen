@@ -269,6 +269,16 @@ function render() {
   }
   $('#bins-preview').textContent = s.preview?.key === 'bins' ? 'Showing now: stop' : 'Preview on the display (30 s)';
 
+  // ---- aurora, warnings, football -------------------------------------
+  const ex = s.extra || {};
+  $('#aurora-now').textContent = ex.aurora ? 'Now: ' + ex.aurora + '.' : '';
+  const fillList = (sel, items, empty) => {
+    const ul = $(sel); ul.innerHTML = '';
+    for (const t of items.length ? items : [empty]) { const li = document.createElement('li'); li.textContent = t; ul.append(li); }
+  };
+  fillList('#warnings-list', (ex.warnings || []).map(w => w.level[0].toUpperCase() + w.level.slice(1) + ': ' + w.hazard + (w.valid ? ', ' + w.valid : '')), 'No warnings in force');
+  fillList('#football-list', ex.football || [], 'Nothing in the next 8 days (or not loaded yet)');
+
   // ---- screen cards: On/Off and source status in each card's header ---------------
   for (const card of $$('details.mod')) {
     const name = card.dataset.mod, sumEl = card.querySelector('.sum');

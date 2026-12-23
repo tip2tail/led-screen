@@ -44,6 +44,9 @@ DEFAULT_SETTINGS: dict = {
         "bins": {"enabled": False, "remind_from": "17:00", "collections": []},
         "flights": {"enabled": False, "track": True, "adb_budget": 300, "list": []},
         "holidays": {"enabled": False, "show": 2, "list": []},
+        "aurora": {"enabled": False, "alert": True},
+        "warnings": {"enabled": False, "region": "dg", "area": "West Lothian", "alert": True},
+        "football": {"enabled": False, "team": "Rangers", "team_id": "257", "live": True},
     },
     "ota": {"auto": True},
 }

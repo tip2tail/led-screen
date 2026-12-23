@@ -191,6 +191,49 @@
           </div>
         </details>
 
+        <details class="card mod" data-mod="aurora">
+          <summary><span class="t">Aurora alert</span><span class="sum"></span></summary>
+          <div class="body">
+            <label class="check"><input type="checkbox" data-k="modules.aurora.enabled"> Show when the northern lights might be visible (only after dark)</label>
+            <label class="check"><input type="checkbox" data-k="modules.aurora.alert"> Interrupt the other screens for 2 minutes when it goes amber or red</label>
+            <p class="muted">From <a href="https://aurorawatch.lancs.ac.uk/" target="_blank" rel="noopener">AuroraWatch UK</a> (Lancaster University), free, checked every 10 minutes. Yellow: maybe on camera. Amber: maybe by eye from Scotland. Red: likely by eye. <span id="aurora-now"></span></p>
+            <p class="actions"><button type="button" class="preview-btn quiet" data-preview="aurora">Preview on the display (30 s)</button> <span class="saved" aria-live="polite"></span></p>
+            <p class="status"></p>
+          </div>
+        </details>
+
+        <details class="card mod" data-mod="warnings">
+          <summary><span class="t">Weather warnings</span><span class="sum"></span></summary>
+          <div class="body">
+            <label class="check"><input type="checkbox" data-k="modules.warnings.enabled"> Show Met Office weather warnings</label>
+            <div class="row">
+              <label>Met Office region <select data-k="modules.warnings.region"><option value="dg">Dumfries, Galloway, Lothian &amp; Borders</option><option value="st">Strathclyde</option><option value="ta">Central, Tayside &amp; Fife</option><option value="gr">Grampian</option><option value="he">Highlands &amp; Eilean Siar</option><option value="os">Orkney &amp; Shetland</option><option value="ni">Northern Ireland</option><option value="wl">Wales</option><option value="nw">North West England</option><option value="ne">North East England</option><option value="yh">Yorkshire &amp; Humber</option><option value="wm">West Midlands</option><option value="em">East Midlands</option><option value="ee">East of England</option><option value="sw">South West England</option><option value="se">London &amp; South East England</option></select></label>
+              <label>Only warnings that name (blank for the whole region) <input data-k="modules.warnings.area" maxlength="60"></label>
+            </div>
+            <label class="check"><input type="checkbox" data-k="modules.warnings.alert"> Interrupt the other screens for 2 minutes when a new amber or red warning comes in</label>
+            <ul id="warnings-list" class="list"></ul>
+            <p class="muted">From the Met Office's free regional warnings feed, checked every 15 minutes.</p>
+            <p class="actions"><button type="button" class="preview-btn quiet" data-preview="warnings">Preview on the display (30 s)</button> <span class="saved" aria-live="polite"></span></p>
+            <p class="status"></p>
+          </div>
+        </details>
+
+        <details class="card mod" data-mod="football">
+          <summary><span class="t">Football</span><span class="sum"></span></summary>
+          <div class="body">
+            <label class="check"><input type="checkbox" data-k="modules.football.enabled"> Show the next match, live score and last result</label>
+            <div class="row">
+              <label>Team name on the display <input data-k="modules.football.team" maxlength="20"></label>
+              <label>ESPN team number (Rangers is 257) <input data-k="modules.football.team_id" maxlength="8" inputmode="numeric"></label>
+            </div>
+            <label class="check"><input type="checkbox" data-k="modules.football.live"> During a match, keep the live score on the display (goals always flash up)</label>
+            <ul id="football-list" class="list"></ul>
+            <p class="muted">League, Scottish Cup, League Cup and European matches, from ESPN's public scores feed (free, no key, but unofficial, so it could change without notice). Checked every 30 minutes, every minute during a match.</p>
+            <p class="actions"><button type="button" class="preview-btn quiet" data-preview="football">Preview on the display (30 s)</button> <span class="saved" aria-live="polite"></span></p>
+            <p class="status"></p>
+          </div>
+        </details>
+
         <details class="card mod" data-mod="trains">
           <summary><span class="t">Trains</span><span class="sum"></span></summary>
           <div class="body">
