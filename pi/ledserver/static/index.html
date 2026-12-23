@@ -281,10 +281,14 @@
             <table class="rows"><thead><tr><th>Name on the display</th><th>Device</th><th>Now</th><th></th></tr></thead><tbody id="matter-devices"></tbody></table>
             <h3>Add a device</h3>
             <p class="muted">In Google Home: tap the device, then Settings (gear) &gt; Linked Matter apps &amp; services &gt; Link apps &amp; services &gt; Use pairing code. Type the 11-digit code here within a few minutes. The Pi joins as a second controller: the device stays in Google Home.</p>
+            <p class="muted">Doing lots? Add each code as soon as you have it: they pair one after another in the background, so you can go straight on to the next device in Google Home. Codes expire after a few minutes, so don't get too far ahead.</p>
             <div class="row">
               <label>Pairing code <input id="matter-code" inputmode="numeric" autocomplete="off" maxlength="40" placeholder="1234-567-8901"></label>
+              <label>Name (optional) <input id="matter-name" maxlength="24" autocomplete="off" placeholder="Hall light"></label>
+              <label>Room (optional) <input id="matter-room" maxlength="30" autocomplete="off" list="dev-rooms" placeholder="Hall"></label>
             </div>
-            <p class="actions"><button type="button" id="matter-pair" class="quiet">Pair</button> <span class="saved" id="matter-result" aria-live="polite"></span></p>
+            <p class="actions"><button type="button" id="matter-pair" class="quiet">Add to pairing queue</button> <span class="saved" id="matter-result" aria-live="polite"></span></p>
+            <ul id="matter-jobs" class="list"></ul>
             <p class="actions"><button type="button" class="preview-btn quiet" data-preview="matter">Preview on the display (30 s)</button> <span class="saved" aria-live="polite"></span></p>
             <p class="status"></p>
           </div>

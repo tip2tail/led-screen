@@ -108,6 +108,12 @@ class Matter(Module):
 
     def __init__(self, *a):
         super().__init__(*a)
+        self.jobs: list[dict] = []
+        self._codes: dict[int, str] = {}
+        self._jobn = 0
+        self._worker = None
+        import threading
+        self._qlock = threading.Lock()
         self.nodes: dict[int, dict] = {}
         self.ws: WS | None = None
         self.pending: dict[str, dict] = {}
@@ -190,6 +196,48 @@ class Matter(Module):
             self.nodes[node["node_id"]] = node
             return {"node_id": node["node_id"], "name": self.device(node)["name"]}
         return {"node_id": None, "name": "?"}
+
+    # ---- pairing queue: codes typed one after another, paired in order in the background ----
+    def queue_pair(self, code: str, name: str, room: str, on_done=None) -> int:
+        import threading
+        with self._qlock:
+            self._jobn += 1
+            job = {"id": self._jobn, "label": name or f"Device {self._jobn}", "room": room, "status": "waiting",
+                   "message": "", "at": time.time()}
+            self.jobs.append(job)
+            self.jobs[:] = [j for j in self.jobs if j["status"] in ("waiting", "pairing") or time.time() - j["at"] < 1800][-20:]
+            self._codes[job["id"]] = code  # held in memory only until it's used
+            if not self._worker or not self._worker.is_alive():
+                self._worker = threading.Thread(target=self._pair_loop, args=(on_done,), daemon=True)
+                self._worker.start()
+        return job["id"]
+
+    def _pair_loop(self, on_done) -> None:
+        while True:
+            with self._qlock:
+                job = next((j for j in self.jobs if j["status"] == "waiting"), None)
+                if not job:
+                    return
+                job["status"], job["at"] = "pairing", time.time()
+                code = self._codes.pop(job["id"], "")
+            try:
+                r = self.commission(code)
+                if r["node_id"] is None:
+                    raise RuntimeError("the hub didn't say which device it was")
+                if job["label"] and not job["label"].startswith("Device "):
+                    self.rename(r["node_id"], job["label"])
+                job.update(status="done", node_id=r["node_id"], message=f"Paired as {self.device(self.nodes[r['node_id']])['name']}" if r["node_id"] in self.nodes else "Paired")
+                if on_done:
+                    on_done(job, r)
+            except Exception as e:
+                msg = str(e)
+                low = msg.lower()
+                if "timeout" in low or "timed out" in low:
+                    msg = "timed out: the code may have expired, or the device is out of reach. Get a fresh code and try again"
+                elif "commission" in low or "pase" in low or "passcode" in low:
+                    msg = f"the device refused the code ({msg}). Get a fresh code from Google Home"
+                job.update(status="failed", message=msg[:200])
+            job["at"] = time.time()
 
     def rename(self, node_id: int, name: str) -> None:
         if name:

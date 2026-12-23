@@ -484,10 +484,19 @@ def make_handler(app: App):
                         code = str(b.get("code", "")).strip()
                         if not (code.upper().startswith("MT:") or 11 <= sum(ch.isdigit() for ch in code) <= 21):
                             return self.send(400, {"error": "That doesn't look like a Matter pairing code (11 or 21 digits, or MT:...)"})
-                        event("activity", "Matter pairing started", who=self.who())  # never log the code
-                        r = mt.commission(code)
-                        event("activity", f"Matter device paired: {r['name']}", who=self.who())
-                        return self.send(200, {"ok": True, **r})
+                        name = ascii_text(str(b.get("name", ""))).strip()[:24]
+                        room = ascii_text(str(b.get("room", ""))).strip()[:30]
+                        who = self.who()
+                        event("activity", "Matter pairing queued" + (f": {name}" if name else ""), who=who)  # never log the code
+
+                        def done(job, r, who=who, room=room):
+                            if room:
+                                rooms = app.store._load("rooms.json")
+                                rooms[f"matter:{r['node_id']}"] = room
+                                app.store._save("rooms.json", rooms)
+                            event("activity", f"Matter device paired: {job['message']}", who=who)
+                        jid = mt.queue_pair(code, name, room, done)
+                        return self.send(200, {"ok": True, "job": jid})
                     node = int(b.get("node"))
                     if action == "rename":
                         mt.rename(node, ascii_text(str(b.get("name", ""))).strip())
@@ -813,6 +822,7 @@ def make_handler(app: App):
                     "tuya": {"devices": app.registry["tuya"].list, "readings": app.registry["tuya"].readings,
                              "calls": (app.registry["tuya"].data or {}).get("calls", 0)} if "tuya" in app.registry else {},
                     "matter_connected": bool("matter" in app.registry and app.registry["matter"].ws),
+                    "matter_jobs": [{k: j[k] for k in ("id", "label", "room", "status", "message")} for j in app.registry["matter"].jobs] if "matter" in app.registry else [],
                     "planes_recent": [f"{time.strftime('%a %H:%M', time.localtime(r['at']))}  {r['call']} {r['type']} {r['route']}".strip()
                                       for r in (app.registry["planes"].recent if "planes" in app.registry else [])[:5]],
                 },

@@ -279,6 +279,7 @@ function render() {
   fillList('#warnings-list', (ex.warnings || []).map(w => w.level[0].toUpperCase() + w.level.slice(1) + ': ' + w.hazard + (w.valid ? ', ' + w.valid : '')), 'No warnings in force');
   fillList('#football-list', ex.football || [], 'Nothing in the next 8 days (or not loaded yet)');
   renderMatter(ex.matter || [], ex.matter_connected, ex.ev, ex.tuya);
+  renderMatterJobs(ex.matter_jobs || []);
   fillList('#darts-list', ex.darts || [], 'No PDC darts today (or not loaded yet)');
   fillList('#planes-recent', ex.planes_recent || [], 'None yet');
 
@@ -489,11 +490,24 @@ function renderMatter(devs, connected, ev, tuya) {
 $('#matter-pair').onclick = async () => {
   const code = $('#matter-code').value.trim(), out = $('#matter-result');
   if (!code) { out.textContent = 'Type the pairing code first'; return; }
-  $('#matter-pair').disabled = true; out.textContent = 'Pairing: this can take a minute…';
-  try { const r = await api('POST', '/api/matter', { action: 'pair', code }); out.textContent = 'Paired: ' + r.name; $('#matter-code').value = ''; refresh(); }
-  catch (e) { out.textContent = 'Error: ' + e.message; }
+  $('#matter-pair').disabled = true;
+  try {
+    await api('POST', '/api/matter', { action: 'pair', code, name: $('#matter-name').value.trim(), room: $('#matter-room').value.trim() });
+    out.textContent = 'Queued: type the next one whenever you have it';
+    $('#matter-code').value = ''; $('#matter-name').value = ''; $('#matter-code').focus(); refresh();
+  } catch (e) { out.textContent = 'Error: ' + e.message; }
   $('#matter-pair').disabled = false;
 };
+$('#matter-code').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('#matter-pair').click(); } });
+function renderMatterJobs(jobs) {
+  const ul = $('#matter-jobs'), want = JSON.stringify(jobs);
+  if (ul.dataset.v === want) return; ul.dataset.v = want;
+  const icon = { waiting: '⏳ Waiting', pairing: '🔄 Pairing…', done: '✅', failed: '❌ Failed:' };
+  ul.replaceChildren(...jobs.slice().reverse().map(j => Object.assign(document.createElement('li'), {
+    textContent: `${icon[j.status] || j.status} ${j.label}${j.room ? ' (' + j.room + ')' : ''}${j.message ? ': ' + j.message : ''}`,
+    className: j.status === 'failed' ? 'bad' : ''
+  })));
+}
 for (const b of document.querySelectorAll('[data-rot]')) b.onclick = async () => {
   b.disabled = true;
   try { await api('POST', '/api/rotation', { action: b.dataset.rot }); await refresh(); }
