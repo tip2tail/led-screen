@@ -396,7 +396,7 @@ function renderMatter(devs, connected, ev, tuya) {
   if (ev) {
     const ses = ev.session, last = ev.last;
     $('#ev-info').textContent = (ses ? 'Charging now: ' + ses.kwh.toFixed(2) + ' kWh so far. ' : last ? 'Last session: ' + last.kwh.toFixed(2) + ' kWh, ended ' + new Date(last.end * 1000).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' }) + '. ' : '')
-      + (ev.month ? 'This month: ' + (ev.month_kwh || 0).toFixed(1) + ' kWh. ' : '') + 'A session starts above 1 kW and ends after 5 minutes below 100 W.';
+      + (ev.month ? 'This month: ' + (ev.month_kwh || 0).toFixed(1) + ' kWh. ' : '') + 'A session starts above 500 W and ends after 5 minutes below 50 W.';
   }
   if (matterEditing) return;
   const tb = $('#matter-devices'); tb.innerHTML = '';

@@ -21,7 +21,9 @@ WS_HOST, WS_PORT, WS_PATH = "127.0.0.1", 5580, "/ws"
 
 # endpoint/cluster/attribute ids (Matter spec)
 C_BASIC, C_ONOFF, C_POWER_SRC, C_TEMP, C_HUMID, C_ELEC_POWER, C_ELEC_ENERGY = 40, 6, 47, 1026, 1029, 144, 145
-EV_ON_W, EV_OFF_W, EV_OFF_AFTER = 1000, 100, 300  # charging above 1 kW; finished after 5 min below 100 W
+# Charging starts above 500 W (a granny charger draws 1.4-2.3 kW; the EV outlet idles at 0 W)
+# and has finished after 5 minutes below 50 W.
+EV_ON_W, EV_OFF_W, EV_OFF_AFTER = 500, 50, 300
 
 
 class WS:
@@ -341,7 +343,7 @@ class Matter(Module):
         devs = self.devices()
         out = []
         c = self.cfg()
-        if c.get("ev_node"):
+        if c.get("ev_node") and not str(c["ev_node"]).startswith("tuya:"):  # Smart Life ones run from the tuya card
             self.ev_tick(now)
             if c.get("ev_show", True):
                 s = self.ev_screen(now)

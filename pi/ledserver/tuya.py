@@ -127,7 +127,39 @@ class Tuya(Module):
         self._scales: dict[str, dict] = {}
 
     def enabled(self) -> bool:
-        return bool(self.store.get_key("tuya_id") and self.store.get_key("tuya_secret"))
+        on = self.store.get_settings()["modules"]["tuya"].get("enabled", True)
+        return bool(on and self.store.get_key("tuya_id") and self.store.get_key("tuya_secret"))
+
+    # The EV session maths and screen live in the Matter module (shared by both kinds of outlet)
+    def candidates(self, now):
+        mt = self.registry.get("matter")
+        c = self.store.get_settings()["modules"]["matter"]
+        if not mt or not self.wanted():
+            return []
+        mt.ev_tick(now)
+        s = mt.ev_screen(now) if c.get("ev_show", True) else None
+        return [{"priority": 0, "key": "matter-ev", "screen": s}] if s else []
+
+    def preview_screen(self, now):
+        from .matter import EV_ON_W
+        mt = self.registry.get("matter")
+        dev = self.wanted()
+        if not dev:
+            return None, "Pick the EV outlet first and press Save"
+        if mt:
+            s = mt.ev_screen(now)
+            if s:
+                return s, None
+        r = self.readings.get(dev)
+        if not r:
+            return None, "No reading from the outlet yet: give it a minute"
+        st = mt.ev_state() if mt else {}
+        rate = float(self.store.get_settings()["modules"]["matter"].get("ev_rate") or 0) / 100
+        month = f"This month {st.get('month_kwh', 0):.1f} kWh" + (f"  GBP {st.get('month_kwh', 0) * rate:.2f}" if rate else "")
+        return {"mode": "idle", "layout": "standard", "label": "EV  NOT CHARGING", "accent": "#2e7d32",
+                "headline": f"Outlet {r['watts'] or 0} W", "headline_color": "#ffffff",
+                "lines": [f"Starts counting above {EV_ON_W} W", month],
+                "line_colors": ["#a5d6a7", "#9a9a9a"]}, None
 
     def make_client(self) -> Client:
         cid, sec = self.store.get_key("tuya_id"), self.store.get_key("tuya_secret")
