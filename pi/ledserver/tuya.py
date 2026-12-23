@@ -69,6 +69,15 @@ class Client:
             raise TuyaError(f"Tuya said: {d.get('msg', 'error')} (code {d.get('code')})")
         return d.get("result")
 
+    def post(self, path: str, body: dict):
+        self.get_token()
+        return self._req("POST", path, self.token, json.dumps(body, separators=(",", ":")).encode())
+
+    def get_token(self):
+        if time.time() > self.token_until:
+            r = self._req("GET", "/v1.0/token?grant_type=1")
+            self.token, self.token_until = r["access_token"], time.time() + int(r.get("expire_time", 3600)) - 120
+
     def get(self, path: str):
         if time.time() > self.token_until:
             r = self._req("GET", "/v1.0/token?grant_type=1")
@@ -87,6 +96,29 @@ class Client:
 
     def status(self, dev_id: str) -> list[dict]:
         return self.get(f"/v1.0/iot-03/devices/{urllib.parse.quote(dev_id)}/status") or []
+
+    def statuses(self, ids: list[str]) -> dict[str, dict]:
+        """Status of up to 20 devices in one call: {id: {code: value}}."""
+        out = {}
+        for i in range(0, len(ids), 20):
+            r = self.get("/v1.0/iot-03/devices/status?device_ids=" + ",".join(ids[i:i + 20])) or []
+            for d in r:
+                out[d["id"]] = {x["code"]: x["value"] for x in d.get("status", [])}
+        return out
+
+    def functions(self, dev_id: str) -> dict[str, dict]:
+        """The commands a device accepts: {code: {"type": ..., "values": {...}}}."""
+        r = self.get(f"/v1.0/iot-03/devices/{urllib.parse.quote(dev_id)}/functions") or {}
+        out = {}
+        for f in r.get("functions", []):
+            try:
+                out[f["code"]] = {"type": f.get("type"), "values": json.loads(f.get("values") or "{}")}
+            except ValueError:
+                out[f["code"]] = {"type": f.get("type"), "values": {}}
+        return out
+
+    def command(self, dev_id: str, code: str, value) -> None:
+        self.post(f"/v1.0/iot-03/devices/{urllib.parse.quote(dev_id)}/commands", {"commands": [{"code": code, "value": value}]})
 
     def scales(self, dev_id: str) -> dict[str, int]:
         r = self.get(f"/v1.0/iot-03/devices/{urllib.parse.quote(dev_id)}/specification") or {}
@@ -125,6 +157,7 @@ class Tuya(Module):
         self.list_at = 0.0
         self.readings: dict[str, dict] = {}
         self._scales: dict[str, dict] = {}
+        self.controls = Controls(self)
 
     def enabled(self) -> bool:
         on = self.store.get_settings()["modules"]["tuya"].get("enabled", True)
@@ -188,6 +221,83 @@ class Tuya(Module):
             self.readings[dev] = r
             self.interval = 60 if (r["watts"] or 0) >= 100 else 300
         self.data = {"at": time.time(), "calls": c.calls}
+
+
+SWITCH_CODES = ("switch_led", "switch_1", "switch")
+BRIGHT_CODES = ("bright_value_v2", "bright_value", "bright_value_1")
+CONFIRM_CATEGORIES = {"qn": "a heater"}  # turning these on asks first
+
+
+class Controls:
+    """What the Devices tab can do with each Smart Life device. Functions are cached for a day."""
+
+    def __init__(self, mod: "Tuya"):
+        self.mod = mod
+        self.funcs: dict[str, tuple[float, dict]] = {}
+
+    def fn(self, c: Client, dev_id: str) -> dict:
+        at, f = self.funcs.get(dev_id, (0, None))
+        if f is None or time.time() - at > 86400:
+            f = c.functions(dev_id)
+            self.funcs[dev_id] = (time.time(), f)
+        return f
+
+    def list(self) -> list[dict]:
+        m = self.mod
+        c = m.make_client()
+        if not m.list:
+            m.fetch()
+        devs = m.list
+        st = c.statuses([d["id"] for d in devs if d["online"]])
+        ev = m.wanted()
+        out = []
+        for d in devs:
+            f = self.fn(c, d["id"]) if d["online"] else {}
+            s = st.get(d["id"], {})
+            sw = next((k for k in SWITCH_CODES if k in f), None)
+            br = next((k for k in BRIGHT_CODES if k in f), None)
+            item = {"source": "tuya", "id": d["id"], "name": d["name"], "online": d["online"], "category": d["category"]}
+            if sw:
+                item["on"] = bool(s.get(sw))
+            if br:
+                v = f[br]["values"]
+                item["bright"] = {"min": v.get("min", 10), "max": v.get("max", 1000), "value": s.get(br)}
+            if "control" in f:
+                item["blinds"] = f["control"]["values"].get("range", ["open", "stop", "close"])
+                if "percent_state" in s:
+                    item["percent"] = s["percent_state"]
+            if d["id"] == ev:
+                item["confirm_off"] = "This is the EV charger's outlet: switching it off stops any charge."
+            if d["category"] in CONFIRM_CATEGORIES:
+                item["confirm_on"] = f"This is {CONFIRM_CATEGORIES[d['category']]}: switch it on?"
+            if "cur_power" in s:
+                item["watts"] = round(s["cur_power"] / 10)
+            out.append(item)
+        return out
+
+    def act(self, dev_id: str, action: str, value=None) -> None:
+        c = self.mod.make_client()
+        if dev_id not in {d["id"] for d in self.mod.list}:
+            raise ValueError("unknown device")
+        f = self.fn(c, dev_id)
+        if action in ("on", "off"):
+            sw = next((k for k in SWITCH_CODES if k in f), None)
+            if not sw:
+                raise ValueError("this device has no on/off switch")
+            c.command(dev_id, sw, action == "on")
+        elif action == "bright":
+            br = next((k for k in BRIGHT_CODES if k in f), None)
+            if not br:
+                raise ValueError("this device can't dim")
+            v = f[br]["values"]
+            c.command(dev_id, br, max(int(v.get("min", 10)), min(int(v.get("max", 1000)), int(value))))
+        elif action in ("open", "close", "stop"):
+            rng = f.get("control", {}).get("values", {}).get("range", [])
+            if action not in rng:
+                raise ValueError("this device doesn't open and close")
+            c.command(dev_id, "control", action)
+        else:
+            raise ValueError("unknown action")
 
 
 def test(cid: str, secret: str, region: str) -> tuple[bool, str]:

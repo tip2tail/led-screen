@@ -198,6 +198,37 @@ class Matter(Module):
             self.names.pop(str(node_id), None)
         self.store._save(self.NAMES, {"names": self.names})
 
+    def control_list(self) -> list[dict]:
+        out = []
+        for n in self.nodes.values():
+            d = self.device(n)
+            if d["on"] is None:
+                continue
+            item = {"source": "matter", "id": str(d["node_id"]), "name": d["name"], "online": d["online"], "on": d["on"]}
+            lvl = next((v for k, v in n.get("attributes", {}).items() if k.split("/")[1:] == ["8", "0"]), None)
+            if isinstance(lvl, int):
+                item["bright"] = {"min": 1, "max": 254, "value": lvl}
+            if d["watts"] is not None:
+                item["watts"] = d["watts"]
+            if str(d["node_id"]) == str(self.cfg().get("ev_node")):
+                item["confirm_off"] = "This is the EV charger's outlet: switching it off stops any charge."
+            out.append(item)
+        return out
+
+    def act(self, node_id: int, action: str, value=None) -> None:
+        n = self.nodes.get(node_id)
+        if not n:
+            raise ValueError("unknown device")
+        ep = next((int(k.split("/")[0]) for k in n.get("attributes", {}) if k.split("/")[1:] == ["6", "0"]), 1)
+        if action in ("on", "off"):
+            self.call("device_command", {"node_id": node_id, "endpoint_id": ep, "cluster_id": C_ONOFF,
+                                         "command_name": "On" if action == "on" else "Off", "payload": {}}, timeout=30)
+        elif action == "bright":
+            self.call("device_command", {"node_id": node_id, "endpoint_id": ep, "cluster_id": 8, "command_name": "MoveToLevelWithOnOff",
+                                         "payload": {"level": max(1, min(254, int(value))), "transitionTime": 5}}, timeout=30)
+        else:
+            raise ValueError("unknown action")
+
     def remove(self, node_id: int) -> None:
         self.call("remove_node", {"node_id": node_id}, timeout=60)
         self.nodes.pop(node_id, None)

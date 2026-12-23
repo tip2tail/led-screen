@@ -55,6 +55,7 @@
     <nav id="tabs" role="tablist">
       <button role="tab" data-tab="messages" aria-selected="true">Messages</button>
       <button role="tab" data-tab="screens">Screens</button>
+      <button role="tab" data-tab="devices">Devices</button>
       <button role="tab" data-tab="display">Display</button>
       <button role="tab" data-tab="health">Health</button>
       <button role="tab" data-tab="radio">Airband</button>
@@ -422,6 +423,17 @@
         <h2>API keys</h2>
         <p class="muted">All optional. Keys are kept on the Pi only (never in GitHub or the logs) and only the last four characters are shown. Add or change them in the screen's own card.</p>
         <ul id="keys-summary" class="list"></ul>
+      </div>
+    </div>
+
+    <!-- ============================================================= Devices -->
+    <div class="tab" id="tab-devices" hidden>
+      <div class="card">
+        <h2>Smart devices</h2>
+        <p class="muted">Your Matter devices paired with the display, and your Smart Life devices. Switching here is the same as in their apps. The EV outlet and the fireplace ask before switching. <button type="button" id="dev-refresh" class="quiet">Refresh</button></p>
+        <p class="muted bad" id="dev-errors"></p>
+        <ul id="dev-list" class="devlist"></ul>
+        <p class="muted">If Smart Life refuses to switch things, its link was made read-only: in the Tuya developer console open your project, Devices &gt; Link App Account, and change the linked account's device permission to "Controllable" (or unlink and link it again choosing that).</p>
       </div>
     </div>
 

@@ -365,6 +365,19 @@ def make_handler(app: App):
                 m = app.registry.get("flights")
                 view = m.track_view(local_now()) if m and m.enabled() else None
                 return self.send(200, {"flight": view})
+            if path == "/api/devices":  # smart devices for the Devices tab, with their state now
+                if not self.logged_in():
+                    return self.send(401, {"error": "login"})
+                out, errors = [], []
+                if "matter" in app.registry and app.registry["matter"].ws:
+                    out += app.registry["matter"].control_list()
+                tm = app.registry.get("tuya")
+                if tm and tm.enabled():
+                    try:
+                        out += tm.controls.list()
+                    except Exception as e:
+                        errors.append(f"Smart Life: {e}")
+                return self.send(200, {"devices": out, "errors": errors})
             if path == "/api/stations":  # [[code, name], ...] for the trains card's search
                 if not self.logged_in():
                     return self.send(401, {"error": "login"})
@@ -417,6 +430,31 @@ def make_handler(app: App):
                     ok, msg = keys.test(name, app.store.get_key(name))
                 event("activity", f"API key {keys.KEYS[name]['label']} tested: {msg}", "info" if ok else "warn", who=self.who())
                 return self.send(200, {"ok": ok, "message": msg})
+            if path == "/api/devices":
+                # {"source": "tuya"|"matter", "id": "...", "action": "on"|"off"|"bright"|"open"|"close"|"stop", "value": n}
+                try:
+                    b = self.json_body()
+                    src, did, action = str(b["source"]), str(b["id"]), str(b["action"])
+                except (KeyError, ValueError, TypeError, AttributeError):
+                    return self.send(400, {"error": "bad request"})
+                try:
+                    if src == "tuya" and "tuya" in app.registry and app.registry["tuya"].enabled():
+                        app.registry["tuya"].controls.act(did, action, b.get("value"))
+                        name = next((d["name"] for d in app.registry["tuya"].list if d["id"] == did), did)
+                    elif src == "matter" and "matter" in app.registry and app.registry["matter"].ws:
+                        app.registry["matter"].act(int(did), action, b.get("value"))
+                        name = app.registry["matter"].device(app.registry["matter"].nodes[int(did)])["name"]
+                    else:
+                        return self.send(400, {"error": "that source isn't set up"})
+                except ValueError as e:
+                    return self.send(400, {"error": str(e)})
+                except Exception as e:
+                    msg = str(e)
+                    if "permission" in msg.lower() or "1106" in msg:
+                        msg += ": the Smart Life link may be read-only (see the Devices tab note)"
+                    return self.send(502, {"error": msg})
+                event("activity", f"Device {ascii_text(name)}: {action}" + (f" {b.get('value')}" if action == "bright" else ""), who=self.who())
+                return self.send(200, {"ok": True})
             if path == "/api/matter":
                 # {"action": "pair", "code": "..."} | {"action": "rename", "node": 1, "name": "Lounge"} | {"action": "remove", "node": 1}
                 mt = app.registry.get("matter")

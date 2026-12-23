@@ -165,3 +165,11 @@ input[readonly] { background: transparent; border-color: transparent; color: var
 .rot { display: flex; gap: 6px; justify-content: center; }
 .rot button { min-width: 3.2em; height: 2.4em; padding: 0 12px; font-size: 1em; letter-spacing: -2px; }
 .rot button.on { border-color: #ffb000; color: #ffb000; }
+
+
+/* ---- devices tab ---- */
+.devlist { list-style: none; padding: 0; margin: 0; }
+.devlist li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid #2a2a2a; flex-wrap: wrap; }
+.devlist .dctl { display: flex; align-items: center; gap: 10px; }
+.devlist .dctl label.check { margin: 0; }
+.devlist input[type=range] { width: 140px; }
