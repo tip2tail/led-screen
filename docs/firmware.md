@@ -5,7 +5,8 @@ Code: `src/main.cpp`, drawing in `lib/LedScreens`.
 
 ## What it does
 
-1. Starts Wi-Fi (`WIFI_SSID` / `WIFI_PASSWORD` from `include/secrets.h`).
+1. Starts Wi-Fi: the network saved by [Wi-Fi setup](#wi-fi-setup), or
+   `WIFI_SSID` / `WIFI_PASSWORD` from `include/secrets.h` if none has been saved.
 2. Starts the HUB75 DMA panel (double-buffered, 256 x 64, brightness 128/255).
 3. Shows a "CONNECTING" screen.
 4. Sets UK time with BST from NTP (`GMT0BST,M3.5.0/1,M10.5.0`).
@@ -23,8 +24,8 @@ Code: `src/main.cpp`, drawing in `lib/LedScreens`.
    release) and `Renderer::renderHold()` draws the countdown. Feed polls wait
    while the button is held, so the countdown doesn't freeze. Its timing is
    tested on a PC by `tools/test_hold.cpp`. The board tells the Pi when a hold
-   starts and ends (`POST /device/button`: `X-Device-Hold` = `down`, `up` or
-   `restart`, plus `X-Device-Held-Ms`) from its own task, so a slow network
+   starts and ends (`POST /device/button`: `X-Device-Hold` = `down`, `up`,
+   `restart` or `setup`, plus `X-Device-Held-Ms`) from its own task, so a slow network
    doesn't hold up the display.
 
 What the board sends with every poll (the admin page's Health tab):
@@ -36,6 +37,34 @@ What the board sends with every poll (the admin page's Health tab):
 | `X-Device-Rssi`, `X-Device-Uptime`, `X-Device-Heap` | Wi-Fi signal (dBm), seconds since boot, free heap |
 | `X-Device-Presence` | `1` if the presence sensor saw someone since the last poll (only when `PRESENCE_PIN` is set) |
 | `X-Device-Ota` | the last failed update, if any |
+
+## Wi-Fi setup
+
+Hold the case button for 10 seconds and let go. Code: `src/wifi_setup.cpp`, page:
+`src/setup_page.h`.
+
+1. The board restarts into setup mode and opens a hotspot, **LED-Display**. Its
+   8-digit password is made up once per board and kept. It's on the display, in the
+   admin's live view, and on the serial port.
+2. Join it on a phone. The page should open by itself; if not, go to
+   **http://192.168.4.1**. Pick a network, type its password, press Connect.
+3. The board tries the network while the hotspot stays up. Only once it has joined
+   does it save it (in flash) and restart. The page also says if the Pi doesn't
+   answer from the new network.
+
+A wrong password changes nothing: try again. Pressing the case button, Cancel on
+the page, 10 minutes without use, or a power cut all go back to the network it had.
+
+- 2.4 GHz only, and no WPA Enterprise (username and password) networks.
+- The Pi's address still comes from `FEED_URL`: if the new network gives the Pi a
+  different address, change `secrets.h` and flash.
+- A saved network wins over `secrets.h`, also after an update. To forget it, run
+  Wi-Fi setup again, or erase the flash (`pio run -t erase`) and flash over USB.
+- Setup mode starts with a restart so that the hotspot gets its RAM before the panel.
+- `node tools/preview_setup_page.cjs` serves the page on a PC with a pretend board.
+
+Not yet tried on a real board (24 December 2026): only compiled, and the page tested
+in a browser.
 
 ## Over-the-air updates
 

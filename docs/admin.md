@@ -30,7 +30,8 @@ brightness and firmware. If the board isn't polling, it shows what the board
 *would* show.
 
 It also follows what the board draws by itself: the case button's hold
-countdown, "Restarting..." and the test pattern. The page keeps one request open
+countdown, "Restarting...", the Wi-Fi setup hotspot's name and password, and the
+test pattern. The page keeps one request open
 (`GET /api/live`) that the Pi answers as soon as one of those starts or stops.
 The test pattern works with any firmware from 0.3.0 (the Pi knows when the board
 picks it up); the button needs 0.3.8, which tells the Pi (`POST /device/button`).

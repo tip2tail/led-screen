@@ -677,7 +677,10 @@ def make_handler(app: App):
                 held = max(0, min(60000, int(self.headers.get("X-Device-Held-Ms", "0"))))
             except ValueError:
                 held = 0
-            if not app.live.button(state, held, self.headers.get("X-Device-Wifi-Setup") == "1"):
+            hotspot = self.headers.get("X-Device-Hotspot-Password", "")
+            if not re.fullmatch(r"\d{8}", hotspot):
+                hotspot = ""
+            if not app.live.button(state, held, self.headers.get("X-Device-Wifi-Setup") == "1", hotspot):
                 return self.send(400, {"error": "X-Device-Hold"})
             if state in ("restart", "setup"):
                 event("board", "Case button held: " + ("restarting" if state == "restart" else "Wi-Fi setup"))

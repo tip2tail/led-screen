@@ -153,12 +153,10 @@ the ESP32's internal pull-up. Turn it on by uncommenting `-DBUTTON_PIN=21` in
   cancels an admin preview).
 - **Hold 3 seconds, then let go**: restarts the board. Nothing happens until
   you let go, and letting go before 3 seconds is just a next-screen press.
-- Planned: **hold 10 seconds** for the Wi-Fi setup hotspot, once that backlog
-  item is built. The hold screen already has this stage; it's hidden until
-  `button.wifiSetup` is turned on in `src/main.cpp`.
+- **Hold 10 seconds, then let go**: [Wi-Fi setup](firmware.md#wi-fi-setup).
 - **While it's held** (from 0.4 s) the display counts down to the next stage and
   says what letting go will do. The board's own RGB light shows the same: blue =
-  next screen, amber = let go to restart (purple = Wi-Fi setup, later). It uses
+  next screen, amber = let go to restart, purple = Wi-Fi setup. It uses
   GPIO 48 (`-DSTATUS_LED_PIN=48`); some boards need their "RGB" solder pads
   bridged before the light works at all.
 - Held for over 30 seconds it's treated as stuck and ignored.

@@ -67,7 +67,6 @@ code{background:#0b0d10;border:1px solid var(--line);border-radius:4px;padding:1
   </div>
   <div class="controls">
     <button id="hold" type="button">Hold the case button</button>
-    <label><input type="checkbox" id="holdWifi"> Include Wi-Fi setup at 10 s (not in the firmware yet)</label>
     <span class="status" id="holdStatus" role="status"></span>
   </div>
 
@@ -315,7 +314,7 @@ let frames = 0, fpsT = performance.now();
 function loop(t) {
   tickClock();
   const held = holdStart === null ? 0 : t - holdStart;
-  if (held >= 400) ex.emu_render_hold(held >>> 0, $('holdWifi').checked ? 1 : 0);
+  if (held >= 400) ex.emu_render_hold(held >>> 0, 1);
   else ex.emu_render(t >>> 0);
   paint();
   frames++;
@@ -331,7 +330,7 @@ function holdUp() {
   const ms = performance.now() - holdStart;
   holdStart = null;
   $('holdStatus').textContent = 'Let go after ' + (ms / 1000).toFixed(1) + ' s: ' +
-    (ms >= 30000 ? 'ignored (stuck button)' : ms >= 10000 && $('holdWifi').checked ? 'Wi-Fi setup' : ms >= 3000 ? 'restart' : 'next screen');
+    (ms >= 30000 ? 'ignored (stuck button)' : ms >= 10000 ? 'Wi-Fi setup' : ms >= 3000 ? 'restart' : 'next screen');
 }
 
 let current = null;

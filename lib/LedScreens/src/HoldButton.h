@@ -16,8 +16,8 @@ class HoldButton {
  public:
   enum class Event : uint8_t { None, Press, Restart, WifiSetup };
 
-  // Turn on once the firmware has a Wi-Fi setup hotspot. Until then a hold of
-  // any length from 3 s restarts, and the display doesn't mention Wi-Fi.
+  // Whether 10 s means Wi-Fi setup. Off: any hold from 3 s restarts, and the
+  // display doesn't mention Wi-Fi.
   bool wifiSetup = false;
 
   // Call often with the raw pin state. Returns an event once, on release.

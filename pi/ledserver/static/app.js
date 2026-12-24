@@ -322,9 +322,10 @@ function render() {
 // ---- what the board draws by itself (button hold, restart, test pattern) ------
 // /api/live answers the moment that changes, so the picture keeps up with the button.
 let live = null, liveAt = 0, liveTimer = 0;
-const OWN_SCREENS = {
-  restart: { label: 'RESTARTING', headline: 'Restarting...' },
-  setup: { label: 'WI-FI SETUP', headline: 'Wi-Fi setup', lines: ['The board is on its own hotspot'] },
+const OWN_SCREENS = {  // the same words as src/main.cpp
+  restart: () => ({ label: 'RESTARTING', headline: 'Restarting...' }),
+  setup: () => ({ label: 'WI-FI SETUP', accent: '#7a2ea0', headline: 'Join LED-Display',
+    lines: ['Wi-Fi password ' + (live.hotspot || '?'), 'then open 192.168.4.1  (button: cancel)'] }),
 };
 function liveNow() {
   if (!live) return null;
@@ -337,7 +338,7 @@ function liveNow() {
 }
 function showLive() {
   if (!state || !viewerStarted) return;
-  const own = liveNow(), screen = OWN_SCREENS[own?.kind], b = state.feed.device?.brightness ?? 128;
+  const own = liveNow(), screen = OWN_SCREENS[own?.kind]?.(), b = state.feed.device?.brightness ?? 128;
   LedViewer.overlay(own && !screen ? own : null);
   LedViewer.show(screen || state.feed, screen ? 64 : b);
 }

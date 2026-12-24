@@ -16,6 +16,7 @@
 #include "Renderer.h"
 #include "ScreenData.h"
 #include "secrets.h"
+#include "wifi_setup.h"
 
 // ---- panel setup (pin map from the build plan) ----------------------------
 #define PANEL_RES_X 128
@@ -40,7 +41,8 @@
 #define PRESENCE_UART_TX -1
 #endif
 // Optional case button (momentary, between this pin and GND; internal pull-up).
-// Short press: next screen (and wakes night mode). Hold 3 s, then let go: restart.
+// Short press: next screen (and wakes night mode). Hold 3 s, then let go: restart;
+// 10 s: Wi-Fi setup (src/wifi_setup.h).
 // -1 = not fitted.
 #ifndef BUTTON_PIN
 #define BUTTON_PIN -1
@@ -242,7 +244,10 @@ static void showOffline() {
     led::applyField(screen, "lines.1", l1.c_str());
   } else {
     led::applyField(screen, "headline", "No Wi-Fi");
-    led::applyField(screen, "lines.0", "Trying " WIFI_SSID);
+    led::applyField(screen, "lines.0", ("Trying " + wifisetup::ssid()).c_str());
+#if BUTTON_PIN >= 0
+    led::applyField(screen, "lines.1", "Hold the button 10 s to change Wi-Fi");
+#endif
   }
   setBrightness(BRIGHTNESS_MAX / 4);
 }
@@ -407,6 +412,7 @@ static void holdNoteTask(void*) {
     http.addHeader("X-Device-Hold", n.state);
     http.addHeader("X-Device-Held-Ms", String(n.heldMs));
     http.addHeader("X-Device-Wifi-Setup", button.wifiSetup ? "1" : "0");
+    if (!strcmp(n.state, "setup")) http.addHeader("X-Device-Hotspot-Password", wifisetup::hotspotPassword());
     http.POST("");
     http.end();
   }
@@ -417,12 +423,15 @@ static void tellPi(const char* state, uint32_t heldMs) {
   if (holdNotes) xQueueSend(holdNotes, &n, 0);
 }
 
-static void restartFromButton(uint32_t now) {
-  Serial.println("button: held 3 s and let go, restarting");
-  tellPi("restart", 0);
+// wifi: come back up in Wi-Fi setup. A restart gives the hotspot a clean start
+// with the RAM it needs, ahead of the panel's buffers.
+static void restartFromButton(uint32_t now, bool wifi) {
+  Serial.printf("button: let go, %s\n", wifi ? "Wi-Fi setup" : "restarting");
+  tellPi(wifi ? "setup" : "restart", 0);
+  if (wifi) wifisetup::requestAtNextBoot();
   led::resetScreen(screen);
-  led::applyField(screen, "label", "RESTARTING");
-  led::applyField(screen, "headline", "Restarting...");
+  led::applyField(screen, "label", wifi ? "WI-FI SETUP" : "RESTARTING");
+  led::applyField(screen, "headline", wifi ? "Starting setup..." : "Restarting...");
   if (panelOk) {
     setBrightness(BRIGHTNESS_MAX / 2);
     renderer.render(canvas, screen, now);
@@ -440,7 +449,7 @@ static void pollButton(uint32_t now) {
   if (show != holdShown) {
     holdShown = show;
     if (show) tellPi("down", held);
-    else if (e != led::HoldButton::Event::Restart) tellPi("up", 0);
+    else if (e != led::HoldButton::Event::Restart && e != led::HoldButton::Event::WifiSetup) tellPi("up", 0);
     if (show) {  // night mode may have the panels dimmed or off
       holdBrightness = brightnessNow;
       if (brightnessNow < BRIGHTNESS_MAX / 2) setBrightness(BRIGHTNESS_MAX / 2);
@@ -455,14 +464,78 @@ static void pollButton(uint32_t now) {
       lastPoll = 0;         // ask the Pi for the next screen now
       break;
     case led::HoldButton::Event::Restart:
-      restartFromButton(now);
+      restartFromButton(now, false);
       break;
-    case led::HoldButton::Event::WifiSetup:  // needs the setup hotspot (docs/backlog.md)
+    case led::HoldButton::Event::WifiSetup:
+      restartFromButton(now, true);
+      break;
     case led::HoldButton::Event::None:
       break;
   }
 }
 #endif
+
+// ---- Wi-Fi setup mode --------------------------------------------------------------
+static bool inWifiSetup = false;
+
+static void showWifiSetup(wifisetup::Stage s) {
+  using Stage = wifisetup::Stage;
+  String head, l0, l1;
+  switch (s) {
+    case Stage::Waiting:
+      head = String("Join ") + wifisetup::kHotspot;
+      l0 = "Wi-Fi password " + wifisetup::hotspotPassword();
+      l1 = "then open 192.168.4.1  (button: cancel)";
+      break;
+    case Stage::PhoneJoined:
+      head = "Pick your Wi-Fi";
+      l0 = "on your phone, at 192.168.4.1";
+      l1 = "Press the button to cancel";
+      break;
+    case Stage::Trying:
+      head = "Joining...";
+      l0 = wifisetup::tryingSsid();
+      break;
+    case Stage::Failed:
+      head = "Couldn't join";
+      l0 = "Nothing changed. Try again at 192.168.4.1";
+      l1 = "Press the button to cancel";
+      break;
+    case Stage::Saved:
+      head = "Wi-Fi saved";
+      l0 = wifisetup::tryingSsid();
+      l1 = "Restarting in a moment";
+      break;
+  }
+  led::resetScreen(screen);
+  led::applyField(screen, "label", "WI-FI SETUP");
+  led::applyField(screen, "accent", "#7a2ea0");
+  led::applyField(screen, "headline", head.c_str());
+  led::applyField(screen, "lines.0", l0.c_str());
+  led::applyField(screen, "lines.1", l1.c_str());
+}
+
+static void loopWifiSetup(uint32_t now) {
+  static int shown = -1;
+  static uint32_t lastFrame = 0;
+  wifisetup::Stage s = wifisetup::loop(now);
+#if BUTTON_PIN >= 0
+  if (button.update(digitalRead(BUTTON_PIN) == LOW, now) != led::HoldButton::Event::None &&
+      s != wifisetup::Stage::Trying) {
+    Serial.println("wifi setup: button pressed, back to normal");
+    ESP.restart();
+  }
+#endif
+  if (int(s) != shown) {
+    shown = int(s);
+    showWifiSetup(s);
+  }
+  if (panelOk && now - lastFrame >= 33) {
+    lastFrame = now;
+    renderer.render(canvas, screen, now);
+    panel->flipDMABuffer();
+  }
+}
 
 // ---- setup / loop -------------------------------------------------------------
 void setup() {
@@ -471,9 +544,14 @@ void setup() {
 
   // Start Wi-Fi before the panel: the panel's DMA buffers take most of the
   // internal RAM, and Wi-Fi fails to start if it comes second.
-  WiFi.mode(WIFI_STA);
-  WiFi.setAutoReconnect(true);
-  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+  inWifiSetup = wifisetup::requested();
+  if (inWifiSetup) {
+    wifisetup::begin(feedOrigin());
+  } else {
+    WiFi.mode(WIFI_STA);
+    WiFi.setAutoReconnect(true);
+    wifisetup::join();
+  }
 
 #if PRESENCE_PIN >= 0
   pinMode(PRESENCE_PIN, INPUT_PULLDOWN);
@@ -491,6 +569,14 @@ void setup() {
   setBrightness(BRIGHTNESS_MAX);
   if (panelOk) panel->clearScreen();
 
+  if (inWifiSetup) {  // no feed, sensors or clock here: just the setup page
+    setBrightness(BRIGHTNESS_MAX / 2);
+#if STATUS_LED_PIN >= 0
+    neopixelWrite(STATUS_LED_PIN, 35, 0, 45);  // purple, as at the end of the hold
+#endif
+    return;
+  }
+
 #if PRESENCE_UART_RX >= 0
   Serial1.begin(256000, SERIAL_8N1, PRESENCE_UART_RX, PRESENCE_UART_TX);
   delay(100);
@@ -501,6 +587,7 @@ void setup() {
 #endif
 
 #if BUTTON_PIN >= 0
+  button.wifiSetup = true;
   holdNotes = xQueueCreate(4, sizeof(HoldNote));
   if (holdNotes) xTaskCreatePinnedToCore(holdNoteTask, "hold", 6144, nullptr, 1, nullptr, 0);
 #endif
@@ -508,7 +595,7 @@ void setup() {
   led::resetScreen(screen);
   led::applyField(screen, "label", "CONNECTING");
   led::applyField(screen, "headline", "Hello Fauldhouse");
-  led::applyField(screen, "lines.0", WIFI_SSID);
+  led::applyField(screen, "lines.0", wifisetup::ssid().c_str());
   led::applyField(screen, "lines.1", "fw " FW_VERSION);
 
   // UK time with daylight saving
@@ -521,6 +608,7 @@ void loop() {
 #endif
   static uint32_t lastFrame = 0;
   uint32_t now = millis();
+  if (inWifiSetup) return loopWifiSetup(now);
 #if BUTTON_PIN >= 0
   pollButton(now);
 #endif
