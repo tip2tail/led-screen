@@ -4,6 +4,7 @@
 const LedViewer = (() => {
   const W = 256, H = 64;
   let ex = null, canvas, ctx, img, mask, D = 4, gain = 1, lastJson = '', lastClock = '';
+  let overlay = null;  // {kind: 'hold' | 'test', start, end, wifi}: drawn over the feed, times as performance.now()
   const enc = new TextEncoder();
 
   function writeStr(ptr, cap, s) {
@@ -29,7 +30,7 @@ const LedViewer = (() => {
       mask[y * D + x] = d <= r ? 1 : d <= r + 1 ? r + 1 - d : 0;
     }
   }
-  function paint() {
+  function paint(gain) {
     const fb = new Uint8Array(ex.memory.buffer, ex.emu_framebuffer(), W * H * 3);
     const px = img.data, rowLen = W * D * 4;
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
@@ -47,8 +48,10 @@ const LedViewer = (() => {
     const d = new Date();
     const s = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
     if (s !== lastClock) { lastClock = s; writeStr(ex.emu_value_buffer(), ex.emu_value_capacity(), s); ex.emu_set_clock(); }
-    ex.emu_render(t >>> 0);
-    paint();
+    const o = overlay && t < overlay.end ? overlay : null;
+    if (o?.kind === 'hold') { ex.emu_render_hold(Math.max(0, t - o.start) >>> 0, o.wifi ? 1 : 0); paint(Math.max(gain, 0.5)); }  // the board lifts night mode to half
+    else if (o?.kind === 'test') { ex.emu_render_test(Math.max(0, t - o.start) >>> 0); paint(gain); }
+    else { ex.emu_render(t >>> 0); paint(gain); }
     requestAnimationFrame(loop);
   }
   return {
@@ -61,6 +64,8 @@ const LedViewer = (() => {
       ex.emu_reset();
       requestAnimationFrame(loop);
     },
+    // What the board draws by itself instead of the feed (or null).
+    overlay(o) { overlay = o; },
     // feed = the board's JSON. brightness 0-128 is shown relative to the daytime cap.
     show(feed, brightness) {
       if (!ex) return;

@@ -38,7 +38,7 @@ The AUD tag is on the Access application's overview in the Zero Trust dashboard.
   a 301 to https before anything else runs, and HTTPS responses carry HSTS.
 - **Headers**: strict Content-Security-Policy (no inline script, no third-party
   anything), `X-Frame-Options: DENY`, `nosniff`, no referrer.
-- **Board endpoints** (`/screen`, `/device/firmware.bin`): need the device
+- **Board endpoints** (`/screen`, `/device/firmware.bin`, `/device/button`): need the device
   token **and** a private (LAN) source address. Through a trusted proxy they're
   refused, so the internet can never fetch the feed or the firmware.
 - **The service**: own user, read-only code, `ProtectSystem=strict`, no home

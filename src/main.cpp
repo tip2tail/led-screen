@@ -89,26 +89,6 @@ static void setBrightness(uint8_t b) {
 static String testId = "";
 static uint32_t testUntil = 0;
 
-static void drawTestPattern(uint32_t now) {
-  // Per panel: a coloured border (panel 1 red, panel 2 green), eight colour bars,
-  // a white sweep line, and 1 or 2 dots top-left so you can tell them apart.
-  static const uint8_t bars[8][3] = {{255,255,255},{255,255,0},{0,255,255},{0,255,0},
-                                     {255,0,255},{255,0,0},{0,0,255},{40,40,40}};
-  int sweep = (now / 20) % (PANEL_RES_X * PANEL_CHAIN);
-  for (int x = 0; x < PANEL_RES_X * PANEL_CHAIN; x++) {
-    int p = x / PANEL_RES_X, lx = x % PANEL_RES_X;
-    const uint8_t* c = bars[lx * 8 / PANEL_RES_X];
-    for (int y = 0; y < PANEL_RES_Y; y++) {
-      bool border = lx == 0 || lx == PANEL_RES_X - 1 || y == 0 || y == PANEL_RES_Y - 1;
-      if (border) panel->drawPixelRGB888(x, y, p ? 0 : 255, p ? 255 : 0, 0);
-      else if (x == sweep) panel->drawPixelRGB888(x, y, 255, 255, 255);
-      else if (y < 8 && lx >= 3 && lx < 3 + 4 * (p + 1) && (lx - 3) % 4 < 2 && y >= 3 && y < 5)
-        panel->drawPixelRGB888(x, y, 255, 255, 255);
-      else panel->drawPixelRGB888(x, y, c[0], c[1], c[2]);
-    }
-  }
-}
-
 // ---- INA226 power monitor ------------------------------------------------------
 #if INA226_SDA >= 0
 static bool inaOk = false;
@@ -410,8 +390,36 @@ static void holdLight(uint32_t held) {
 #endif
 }
 
+// Tells the Pi what the button is doing, so the admin's live view can show the
+// same countdown. Sent from its own task: a slow network must not freeze the display.
+struct HoldNote { const char* state; uint32_t heldMs; };
+static QueueHandle_t holdNotes = nullptr;
+
+static void holdNoteTask(void*) {
+  HoldNote n;
+  for (;;) {
+    if (xQueueReceive(holdNotes, &n, portMAX_DELAY) != pdTRUE || WiFi.status() != WL_CONNECTED) continue;
+    HTTPClient http;
+    http.setConnectTimeout(1000);
+    http.setTimeout(1000);
+    if (!http.begin(feedOrigin() + "/device/button")) continue;
+    http.addHeader("Authorization", "Bearer " DEVICE_TOKEN);
+    http.addHeader("X-Device-Hold", n.state);
+    http.addHeader("X-Device-Held-Ms", String(n.heldMs));
+    http.addHeader("X-Device-Wifi-Setup", button.wifiSetup ? "1" : "0");
+    http.POST("");
+    http.end();
+  }
+}
+
+static void tellPi(const char* state, uint32_t heldMs) {
+  HoldNote n = {state, heldMs};
+  if (holdNotes) xQueueSend(holdNotes, &n, 0);
+}
+
 static void restartFromButton(uint32_t now) {
   Serial.println("button: held 3 s and let go, restarting");
+  tellPi("restart", 0);
   led::resetScreen(screen);
   led::applyField(screen, "label", "RESTARTING");
   led::applyField(screen, "headline", "Restarting...");
@@ -431,6 +439,8 @@ static void pollButton(uint32_t now) {
   bool show = held >= led::kHoldShowMs;
   if (show != holdShown) {
     holdShown = show;
+    if (show) tellPi("down", held);
+    else if (e != led::HoldButton::Event::Restart) tellPi("up", 0);
     if (show) {  // night mode may have the panels dimmed or off
       holdBrightness = brightnessNow;
       if (brightnessNow < BRIGHTNESS_MAX / 2) setBrightness(BRIGHTNESS_MAX / 2);
@@ -490,6 +500,11 @@ void setup() {
   inaBegin();
 #endif
 
+#if BUTTON_PIN >= 0
+  holdNotes = xQueueCreate(4, sizeof(HoldNote));
+  if (holdNotes) xTaskCreatePinnedToCore(holdNoteTask, "hold", 6144, nullptr, 1, nullptr, 0);
+#endif
+
   led::resetScreen(screen);
   led::applyField(screen, "label", "CONNECTING");
   led::applyField(screen, "headline", "Hello Fauldhouse");
@@ -541,7 +556,7 @@ void loop() {
       } else
 #endif
       if (testUntil) {
-        drawTestPattern(now);
+        renderer.renderTest(canvas, now);
       } else {
         updateClock();
         renderer.render(canvas, screen, now);

@@ -22,7 +22,10 @@ Code: `src/main.cpp`, drawing in `lib/LedScreens`.
 7. Case button: `lib/LedScreens/src/HoldButton.h` decides what a hold means (on
    release) and `Renderer::renderHold()` draws the countdown. Feed polls wait
    while the button is held, so the countdown doesn't freeze. Its timing is
-   tested on a PC by `tools/test_hold.cpp`.
+   tested on a PC by `tools/test_hold.cpp`. The board tells the Pi when a hold
+   starts and ends (`POST /device/button`: `X-Device-Hold` = `down`, `up` or
+   `restart`, plus `X-Device-Held-Ms`) from its own task, so a slow network
+   doesn't hold up the display.
 
 What the board sends with every poll (the admin page's Health tab):
 

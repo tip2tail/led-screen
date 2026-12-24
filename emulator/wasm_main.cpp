@@ -72,4 +72,5 @@ void EXPORT(emu_set_scroll)(int speed, int holdMs) {
 void EXPORT(emu_render)(uint32_t nowMs) { renderer.render(canvas, screen, nowMs); }
 // The case button's hold screen, heldMs into the hold.
 void EXPORT(emu_render_hold)(uint32_t heldMs, int wifi) { renderer.renderHold(canvas, heldMs, wifi != 0); }
+void EXPORT(emu_render_test)(uint32_t nowMs) { renderer.renderTest(canvas, nowMs); }
 }

@@ -292,6 +292,23 @@ void Renderer::render(Canvas& c, const ScreenData& d, uint32_t nowMs) {
   }
 }
 
+void Renderer::renderTest(Canvas& c, uint32_t nowMs) {
+  static const Rgb bars[8] = {{255, 255, 255}, {255, 255, 0}, {0, 255, 255}, {0, 255, 0},
+                              {255, 0, 255},   {255, 0, 0},   {0, 0, 255},   {40, 40, 40}};
+  const int16_t panelW = kWidth / 2;
+  const int16_t sweep = int16_t((nowMs / 20) % kWidth);
+  for (int16_t x = 0; x < kWidth; x++) {
+    const int16_t p = x / panelW, lx = x % panelW;
+    for (int16_t y = 0; y < kHeight; y++) {
+      Rgb col = bars[lx * 8 / panelW];
+      if (lx == 0 || lx == panelW - 1 || y == 0 || y == kHeight - 1) col = p ? Rgb{0, 255, 0} : Rgb{255, 0, 0};
+      else if (x == sweep) col = kWhite;
+      else if (lx >= 3 && lx < 3 + 4 * (p + 1) && (lx - 3) % 4 < 2 && y >= 3 && y < 5) col = kWhite;
+      c.setPixel(x, y, col.r, col.g, col.b);
+    }
+  }
+}
+
 static void drawCentred(Canvas& c, int16_t y, const char* s, uint8_t scale, Rgb col) {
   drawText(c, int16_t((kWidth - textWidth(s, scale)) / 2), y, s, scale, col);
 }

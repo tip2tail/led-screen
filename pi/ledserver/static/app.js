@@ -124,7 +124,7 @@ function chip(text, cls) { const c = document.createElement('span'); c.className
 
 function render() {
   const s = state, d = s.device || {}, online = d.last_seen && s.now - d.last_seen < 20;
-  LedViewer.show(s.feed, s.feed.device?.brightness ?? 128);
+  showLive();
   const n = s.night || {};
   $('#chips').replaceChildren(
     chip(online ? 'Board online' : 'Board offline', online ? 'ok' : 'bad'),
@@ -133,7 +133,8 @@ function render() {
     ...(d.fw ? [chip('Firmware ' + d.fw)] : []),
     chip(s.auth?.method === 'access' ? 'Signed in as ' + s.auth.user : 'Password login'));
   $('#logout').dataset.access = s.auth?.method === 'access' ? '1' : '';
-  $('#now-showing').textContent = 'Showing: ' + (s.key || '?') + (s.rotation?.paused ? ' (paused' + (s.key !== s.rotation.paused ? ': back to ' + s.rotation.paused + ' after this' : '') + ')' : '') + (online ? '' : ' (the board is not polling; this is what it would show)');
+  const own = liveNow();
+  $('#now-showing').textContent = own ? 'Showing: ' + own.text : 'Showing: ' + (s.key || '?') + (s.rotation?.paused ? ' (paused' + (s.key !== s.rotation.paused ? ': back to ' + s.rotation.paused + ' after this' : '') + ')' : '') + (online ? '' : ' (the board is not polling; this is what it would show)');
   const pb = $('#rot-pause'), paused = !!s.rotation?.paused;
   pb.dataset.rot = paused ? 'resume' : 'pause'; pb.innerHTML = paused ? '&#9654;' : '&#10074;&#10074;';
   pb.setAttribute('aria-label', paused ? 'Resume rotation' : 'Pause on this screen'); pb.title = pb.getAttribute('aria-label');
@@ -315,6 +316,42 @@ function render() {
     $('#bins').innerHTML = ''; for (const b of s.settings.modules.bins.collections) binRow(b);
     $('#flights').innerHTML = ''; for (const f of s.settings.modules.flights?.list || []) flightRow(f);
     $('#holidays').innerHTML = ''; for (const h of s.settings.modules.holidays?.list || []) holidayRow(h);
+  }
+}
+
+// ---- what the board draws by itself (button hold, restart, test pattern) ------
+// /api/live answers the moment that changes, so the picture keeps up with the button.
+let live = null, liveAt = 0, liveTimer = 0;
+const OWN_SCREENS = {
+  restart: { label: 'RESTARTING', headline: 'Restarting...' },
+  setup: { label: 'WI-FI SETUP', headline: 'Wi-Fi setup', lines: ['The board is on its own hotspot'] },
+};
+function liveNow() {
+  if (!live) return null;
+  const t = performance.now(), end = liveAt + live.left_ms, testEnd = liveAt + live.test_left_ms;
+  if (live.mode && t < end) {
+    const text = { hold: 'button held', restart: 'restarting', setup: 'Wi-Fi setup' }[live.mode];
+    return { kind: live.mode, text, start: liveAt - live.ms, end, wifi: live.wifi };
+  }
+  return t < testEnd ? { kind: 'test', text: 'test pattern', start: liveAt - live.test_ms, end: testEnd } : null;
+}
+function showLive() {
+  if (!state || !viewerStarted) return;
+  const own = liveNow(), screen = OWN_SCREENS[own?.kind], b = state.feed.device?.brightness ?? 128;
+  LedViewer.overlay(own && !screen ? own : null);
+  LedViewer.show(screen || state.feed, screen ? 64 : b);
+}
+async function followLive() {
+  for (;;) {
+    if (!state || document.hidden) { await new Promise(r => setTimeout(r, 500)); continue; }
+    try {
+      const got = await api('GET', '/api/live?seq=' + (live ? live.seq : -1), undefined, undefined, 30000);
+      live = got; liveAt = performance.now();
+      render();
+      clearTimeout(liveTimer);
+      const own = liveNow();
+      if (own) liveTimer = setTimeout(render, own.end - performance.now() + 50);  // back to the feed on time
+    } catch { live = null; await new Promise(r => setTimeout(r, 5000)); }
   }
 }
 
@@ -640,5 +677,6 @@ $('#fw-form').onsubmit = async e => {
 for (const c of $$('input[type=checkbox]')) c.setAttribute('role', 'switch');
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 refresh();
+followLive();
 setInterval(() => { showStale(); if (!waiting) refresh(); }, 2000);
 $('#stale-reload').onclick = () => location.reload();

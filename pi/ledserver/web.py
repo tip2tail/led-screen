@@ -3,10 +3,13 @@
 Routes
   GET  /screen                  board feed (device token)          LAN only
   GET  /device/firmware.bin     OTA image (device token)           LAN only
+  POST /device/button           button held / let go (device token) LAN only
   GET  /healthz                 "ok" (no details, for monitoring)
   GET  /, /static/*             admin page and live viewer
   POST /api/login, /api/logout
   GET  /api/state               everything the admin page shows (session)
+  GET  /api/live?seq=N          hold countdown, restart, test pattern: answers when it
+                                changes, or after 20 s   (session)
   PUT  /api/settings            (session)
   POST /api/messages, DELETE /api/messages/<id>          (session)
   POST /api/firmware?version=X  raw firmware.bin body    (session)
@@ -37,6 +40,7 @@ from . import __version__
 from .access import AccessVerifier
 from . import eventlog, keys
 from .eventlog import event
+from .live import Live
 from .modules import ascii_text, local_now
 
 STATIC = Path(__file__).parent / "static"
@@ -65,6 +69,7 @@ class App:
         self.failures: dict[str, list[float]] = {}
         self.trust_proxy = [ipaddress.ip_network(n) for n in trust_proxy]
         self._access: AccessVerifier | None = None
+        self.live = Live()
         self.board_online = False
         self.power_state = ""
         self.last_presence_log = 0.0
@@ -355,6 +360,15 @@ def make_handler(app: App):
                         return self.send(401, {"error": "Cloudflare Access sign-in missing or expired. Reload the page.", "access": True})
                     return self.send(401, {"error": "login", "setup": not app.store.has_password()})
                 return self.send(200, self.state())
+            if path == "/api/live":
+                if not self.logged_in():
+                    return self.send(401, {"error": "login"})
+                q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+                try:
+                    seq = int(q.get("seq", ["-1"])[0])
+                except ValueError:
+                    return self.send(400, {"error": "seq"})
+                return self.send(200, app.live.wait(seq, 20))
             if path.startswith("/t/"):
                 return self.shared_track(path)
             if path == "/track":  # the same page for a signed-in admin
@@ -403,6 +417,8 @@ def make_handler(app: App):
             path = urllib.parse.urlsplit(self.path).path
             if path == "/api/login":
                 return self.login()
+            if path == "/device/button":
+                return self.device_button()
             if not self.write_allowed():
                 return
             if path == "/api/logout":
@@ -642,9 +658,30 @@ def make_handler(app: App):
                 "target": h.get("X-Device-Target", ""), "target_cm": h.get("X-Device-Target-Cm", ""),
                 "target_energy": h.get("X-Device-Target-Energy", ""),
             }
+            try:
+                restarted = int(dev["uptime"] or 0) < int(app.store.device.get("uptime") or 0)
+            except ValueError:
+                restarted = False
             app.board_polled(dev)
             app.store.device = dev
-            self.send(200, app.scheduler.current())
+            feed = app.scheduler.current()
+            app.live.polled(restarted, feed["device"].get("test_id", ""), feed["device"].get("test_seconds", 0))
+            self.send(200, feed)
+
+        def device_button(self):
+            # X-Device-Hold: down | up | restart | setup, sent as it happens
+            if not self.device_ok():
+                return self.send(403, {"error": "device token required"})
+            state = self.headers.get("X-Device-Hold", "")
+            try:
+                held = max(0, min(60000, int(self.headers.get("X-Device-Held-Ms", "0"))))
+            except ValueError:
+                held = 0
+            if not app.live.button(state, held, self.headers.get("X-Device-Wifi-Setup") == "1"):
+                return self.send(400, {"error": "X-Device-Hold"})
+            if state in ("restart", "setup"):
+                event("board", "Case button held: " + ("restarting" if state == "restart" else "Wi-Fi setup"))
+            self.send(200, {"ok": True})
 
         def device_firmware(self):
             if not self.device_ok():

@@ -21,6 +21,10 @@ class Renderer {
   // down to the next stage. wifi adds the 10 s Wi-Fi setup stage.
   void renderHold(Canvas& c, uint32_t heldMs, bool wifi);
 
+  // Test pattern, per panel: a coloured border (left panel red, right green), eight
+  // colour bars, a sweeping white line, and 1 or 2 dots top-left to tell them apart.
+  void renderTest(Canvas& c, uint32_t nowMs);
+
   // Scroll speed in dots per second and the pause before scrolling starts.
   uint16_t scrollSpeed = 32;
   uint16_t scrollHoldMs = 2000;
