@@ -93,12 +93,12 @@ and needs no card. Google moves these menus about; checked December 2026.
 3. [Google Auth Platform](https://console.cloud.google.com/auth/overview): **Get started**.
    App name `LED display backup`, your email, audience **External**, your email again,
    agree, **Create**.
-4. Upload the folder `tools/google-pages/led-backup` to the top level of the
-   markyoung.my website, and check that https://markyoung.my/led-backup/privacy.html
-   opens. Google won't publish an app without a home page and a privacy policy.
-   Then [Branding](https://console.cloud.google.com/auth/branding): home page
-   `https://markyoung.my/led-backup/`, privacy policy
-   `https://markyoung.my/led-backup/privacy.html`, authorised domain `markyoung.my`,
+4. Google won't publish an app without a home page and a privacy policy. Ours are in
+   `tools/google-pages`, on Cloudflare Pages (project `led-backup`) at
+   https://led-backup.markyoung.my. They must be public, so no Cloudflare Access on
+   that name. Then [Branding](https://console.cloud.google.com/auth/branding): home page
+   `https://led-backup.markyoung.my/`, privacy policy
+   `https://led-backup.markyoung.my/privacy`, authorised domain `markyoung.my`,
    **Save**. Leave the logo empty, because a logo starts a review.
 5. [Audience](https://console.cloud.google.com/auth/audience): **Publish app**, confirm.
    In "Testing", Google ends the sign-in after 7 days.
