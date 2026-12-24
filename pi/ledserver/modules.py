@@ -31,6 +31,19 @@ def ascii_text(s: str) -> str:
     return s.encode("ascii", "ignore").decode()
 
 
+LABEL_MAX = 23  # status bar label: char label[24] in ScreenData.h
+
+
+def fit_label(name: str, tag: str = "") -> str:
+    """Status bar label in capitals. A long name loses whole words so the tag always shows in full."""
+    name, tag = ascii_text(name).upper().strip(), ascii_text(tag).upper()
+    room = LABEL_MAX - len(tag)
+    if len(name) > room:
+        cut = name[:room + 1].rpartition(" ")[0] or name[:room]
+        name = cut.rstrip(" ,-&")
+    return name + tag
+
+
 class RateLimited(Exception):
     def __init__(self, url: str, retry_after: float):
         super().__init__(f"rate limited by {urllib.parse.urlsplit(url).netloc}, retrying in {int(retry_after)} s")
@@ -192,7 +205,7 @@ class Weather(Module):
             "priority": 0, "key": "weather",
             "screen": {
                 "mode": "idle", "layout": "standard",
-                "label": ascii_text(f"WEATHER {loc}".upper()), "accent": "#1c6fb8",
+                "label": fit_label(f"WEATHER {loc}"), "accent": "#1c6fb8",
                 "headline": ascii_text(f"{w['temp']}C {w['now']}"), "headline_color": "#ffffff",
                 "lines": [ascii_text(today),
                           ascii_text(day("Tomorrow", w["days"][1]))],
@@ -352,7 +365,7 @@ class Planes(Module):
             return t, " ".join(x for x in (r["call"], r["type"], r["route"]) if x)
         t0, h = one(rs[0])
         lines = [f"{t:%H:%M} {txt}" for t, txt in map(one, rs[1:])]
-        return {"mode": "idle", "layout": "standard", "label": f"RECENT PLANES  LAST {t0:%H:%M}", "accent": "#0b6e4f",
+        return {"mode": "idle", "layout": "standard", "label": f"LAST PLANE AT {t0:%H:%M}", "accent": "#0b6e4f",
                 "headline": ascii_text(h), "headline_color": "#ffffff",
                 "lines": [ascii_text(x) for x in (lines + ["", ""])[:2]], "line_colors": ["#ffb000", "#ffb000"]}
 
@@ -667,7 +680,7 @@ class Trains(Module):
             lines.append(self.describe(nxt) + (f" {st2}" if nxt["passenger"] and not nxt["passing"] and st2 != "On time" else ""))
             cols.append(c2 if nxt["cancelled"] or "late" in st2 else "#9a9a9a")
         station = (self.data or {}).get("station", "")
-        return {"mode": "train", "layout": "train", "label": ascii_text(f"TRAINS {station}".upper())[:23], "accent": "#1a237e",
+        return {"mode": "train", "layout": "train", "label": fit_label(f"TRAINS {station}"), "accent": "#1a237e",
                 "headline": self.describe(first), "headline_color": "#ffffff", "lines": lines, "line_colors": cols}
     def passing_screen(self, s: dict) -> dict:
         kind = self.kind(s)
@@ -1151,7 +1164,7 @@ class Clock(Module):
                      "title_color": "#8fc3ff", "big_color": "#ffffff", "sub_color": "#a0a0a0"}
         loc = self.store.get_settings()["location"]["name"]
         return [{"priority": 0, "key": "idle-board", "screen": {
-            "mode": "idle", "layout": "split", "label": ascii_text(loc.upper()), "accent": "#1c3f8f",
+            "mode": "idle", "layout": "split", "label": fit_label(loc), "accent": "#1c3f8f",
             "left": left, "right": right,
         }}]
 

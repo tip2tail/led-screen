@@ -9,7 +9,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 
-from .modules import UA, Module, ascii_text, countdown, http_json
+from .modules import UA, Module, ascii_text, countdown, fit_label, http_json
 
 P_GOAL = 88
 P_AURORA = 60
@@ -328,7 +328,7 @@ class Football(Module):
         name = ascii_text(self.cfg().get("team", "Rangers")).upper()
         base = {"mode": "idle", "layout": "standard", "accent": "#0d47a1", "line_colors": ["#ffffff", "#9a9a9a"]}
         if m["state"] == "in":
-            return {**base, "label": f"{name} LIVE", "accent": "#1565c0", "headline": self.score_line(m),
+            return {**base, "label": fit_label(name, " LIVE"), "accent": "#1565c0", "headline": self.score_line(m),
                     "headline_color": "#ffffff", "lines": [ascii_text(m["detail"] or m["clock"]), ascii_text(self.tv_text(m) or m["comp_name"])],
                     "line_colors": ["#66bb6a", "#9a9a9a"]}
         if m["state"] == "post":
@@ -338,12 +338,12 @@ class Football(Module):
                 res = "WON" if int(us) > int(them) else "LOST" if int(us) < int(them) else "DREW"
             except (TypeError, ValueError):
                 res = "FT"
-            return {**base, "label": f"{name} RESULT", "headline": self.score_line(m), "headline_color": "#ffffff",
+            return {**base, "label": fit_label(name, " RESULT"), "headline": self.score_line(m), "headline_color": "#ffffff",
                     "lines": [f"{res}, full time", ascii_text(m["comp_name"])],
                     "line_colors": [{"WON": "#66bb6a", "LOST": "#ef5350"}.get(res, "#ffd54f"), "#9a9a9a"]}
         ko = self.kickoff(m).astimezone(now.tzinfo)
         when = "Today" if ko.date() == now.date() else "Tomorrow" if ko.date() == now.date() + dt.timedelta(days=1) else f"{ko:%a} {ko.day} {ko:%b}"
-        return {**base, "label": f"{name} NEXT", "headline": self.opponent(m), "headline_color": "#ffffff",
+        return {**base, "label": fit_label(name, " NEXT"), "headline": self.opponent(m), "headline_color": "#ffffff",
                 "lines": [f"{when} {ko:%H:%M}  (in {countdown(ko - now)})", ascii_text(self.tv_text(m) or m["comp_name"])],
                 "line_colors": ["#ffd54f", "#4fc3f7" if self.tv_text(m) else "#9a9a9a"]}
 
@@ -463,15 +463,15 @@ class Darts(Module):
             label = ascii_text(ev["title"].replace("World Darts Championship", "World Champs").replace("Round ", "R")).upper()
             if played:
                 res = [f"{surname(m['a'])} {m['score']} {surname(m['b'])}" for _, m in played[::-1][:3]]
-                out.append({**base, "label": label, "headline": ascii_text(res[0]),
+                out.append({**base, "label": fit_label(label), "headline": ascii_text(res[0]),
                             "lines": [ascii_text(x) for x in (res[1:] + ["", ""])[:2]], "line_colors": ["#a5d6a7", "#a5d6a7"]})
             if todo:
                 s, m, when, est = self.on_now(ev, now)
                 nxt_list = [x for _, x in todo]
                 i = next((k for k, x in enumerate(nxt_list) if x is m), 0)
                 nxt = [f"Then {surname(x['a'])} v {surname(x['b'])}" for x in nxt_list[i + 1:i + 2]]
-                tag = "  ON NOW?" if est else "  NEXT"
-                out.append({**base, "label": label + tag, "headline": ascii_text(f"{surname(m['a'])} v {surname(m['b'])}"),
+                tag = " ON NOW?" if est else " NEXT"
+                out.append({**base, "label": fit_label(label, tag), "headline": ascii_text(f"{surname(m['a'])} v {surname(m['b'])}"),
                             "lines": [ascii_text(when or "Today"), ascii_text((nxt or [""])[0])], "line_colors": ["#ffd54f", "#9a9a9a"]})
         return out
 

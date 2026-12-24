@@ -18,7 +18,7 @@ Text is **ASCII only**: anything else shows as `?`.
 |---|---|---|
 | `layout` | `standard` (default), `split`, `grid` | which layout to draw |
 | `mode` | `idle` (default), `f1`, `plane`, `train` | status bar icon |
-| `label` | text, up to 23 chars | status bar label, e.g. `PLANE OVERHEAD` |
+| `label` | text, up to 23 chars | status bar label, e.g. `PLANE OVERHEAD`. Longer text is cut off, so the Pi builds variable labels with `fit_label()` |
 | `clock` | `"18:42"` | optional; if absent the ESP32 shows its own NTP clock |
 | `accent` | colour | status bar colour |
 
