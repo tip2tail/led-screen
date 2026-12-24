@@ -121,6 +121,11 @@ class App:
             gap = time.time() - old["last_seen"] if old else 0
             event("board", f"Board online at {new['ip']}, firmware {new['fw'] or '?'}"
                   + (f" (after {int(gap // 60)} min away)" if gap > 60 else ""))
+        m = re.fullmatch(r"(wifi|pi) (\d{1,9})", new.pop("outage", ""))
+        if m:
+            secs = int(m.group(2))
+            event("board", ("The board had no Wi-Fi" if m.group(1) == "wifi" else "The board had Wi-Fi but no answer from the Pi")
+                  + f" for {f'{secs // 60} min' if secs >= 90 else f'{secs} s'}", "warn")
         if not old:
             return
         if old.get("fw") and new["fw"] and new["fw"] != old["fw"]:
@@ -649,7 +654,7 @@ def make_handler(app: App):
                 "presence_sensor": h.get("X-Device-Presence", "") != "",
                 "presence": presence, "last_presence": app.store.last_presence,
                 "button": button,
-                "ota": h.get("X-Device-Ota", ""),
+                "ota": h.get("X-Device-Ota", ""), "outage": h.get("X-Device-Outage", ""),
                 "panel": h.get("X-Device-Panel", ""), "panel_size": h.get("X-Device-Panel-Size", ""),
                 "frames": h.get("X-Device-Frames", ""), "brightness": h.get("X-Device-Brightness", ""),
                 "psram": h.get("X-Device-Psram", ""), "test": h.get("X-Device-Test", "") == "on",

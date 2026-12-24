@@ -12,6 +12,9 @@ namespace wifisetup {
 // ---- normal running
 String ssid();        // the network in use: the saved one, else WIFI_SSID from secrets.h
 void join();          // start joining it
+void watch(uint32_t now);  // call often: tries again if the board has been off Wi-Fi for a while
+enum class Problem : uint8_t { None, NotFound, Password };
+Problem problem();    // why it isn't connected, if the router or the search said so
 String hotspotPassword();  // made up once per board, then kept, so phones can remember it
 extern const char* const kHotspot;
 

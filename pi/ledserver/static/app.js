@@ -134,7 +134,13 @@ function render() {
     chip(s.auth?.method === 'access' ? 'Signed in as ' + s.auth.user : 'Password login'));
   $('#logout').dataset.access = s.auth?.method === 'access' ? '1' : '';
   const own = liveNow();
-  $('#now-showing').textContent = own ? 'Showing: ' + own.text : 'Showing: ' + (s.key || '?') + (s.rotation?.paused ? ' (paused' + (s.key !== s.rotation.paused ? ': back to ' + s.rotation.paused + ' after this' : '') + ')' : '') + (online ? '' : ' (the board is not polling; this is what it would show)');
+  $('#now-showing').textContent = own ? 'Showing: ' + own.text : 'Showing: ' + (s.key || '?') + (s.rotation?.paused ? ' (paused' + (s.key !== s.rotation.paused ? ': back to ' + s.rotation.paused + ' after this' : '') + ')' : '');
+  if (!online && !own) $('#now-showing').textContent = 'What it would show: ' + (s.key || '?');
+  $('#board-off').hidden = online || !!own;
+  $('.panel-wrap').classList.toggle('off', !online && !own);
+  $('#board-off-title').textContent = d.last_seen ? 'Board offline, last seen ' + ago(d.last_seen) : 'Board offline, not seen since the server started';
+  const then = online ? '' : ' (when last seen)';  // old readings mustn't look current
+  const was = v => v === '?' ? v : v + then;
   const pb = $('#rot-pause'), paused = !!s.rotation?.paused;
   pb.dataset.rot = paused ? 'resume' : 'pause'; pb.innerHTML = paused ? '&#9654;' : '&#10074;&#10074;';
   pb.setAttribute('aria-label', paused ? 'Resume rotation' : 'Pause on this screen'); pb.title = pb.getAttribute('aria-label');
@@ -151,21 +157,21 @@ function render() {
   }
 
   kv($('#health'), [
-    ['Board', online ? 'online' : 'offline'], ['Last seen', ago(d.last_seen)], ['IP address', d.ip || '?'],
-    ['Firmware', d.fw || '?'], ['Wi-Fi signal', d.rssi ? d.rssi + ' dBm' : '?'],
-    ['Board uptime', d.uptime ? dur(+d.uptime) : '?'], ['Free memory', d.heap ? Math.round(d.heap / 1024) + ' KB' : '?'],
+    ['Board', online ? 'online' : 'offline'], ['Last seen', ago(d.last_seen)], ['IP address', was(d.ip || '?')],
+    ['Firmware', was(d.fw || '?')], ['Wi-Fi signal', was(d.rssi ? d.rssi + ' dBm' : '?')],
+    ['Board uptime', was(d.uptime ? dur(+d.uptime) : '?')], ['Free memory', was(d.heap ? Math.round(d.heap / 1024) + ' KB' : '?')],
     ['Last update attempt', d.ota || 'none'], ['Server', 'v' + s.server.version + ', up ' + dur(s.server.uptime)],
   ]);
   // ---- panels --------------------------------------------------------------
   const nightNote = n.night ? (n.woken ? ' (night mode, woken)' : ' (night mode)') : '';
   const drawing = online && d.panel === 'ok' && d.fps > 1;
   kv($('#health-panels'), d.panel ? [
-    ['Panel driver', d.panel === 'ok' ? 'started' : 'FAILED to start: nothing is drawn (memory or wiring)'],
+    ['Panel driver', was(d.panel === 'ok' ? 'started' : 'FAILED to start: nothing is drawn (memory or wiring)')],
     ['Drawing', !online ? 'unknown (board offline)' : d.panel !== 'ok' ? 'no' : d.fps == null ? 'checking...' : d.fps > 1 ? 'yes, ' + d.fps + ' frames a second' : 'STOPPED (no new frames)'],
     ['Size', d.panel_size || '?'],
-    ['Brightness', d.brightness !== '' ? d.brightness + ' of 255' + nightNote + (+d.brightness === 0 ? ': panels off' : '') : '?'],
-    ['Showing', d.test ? 'TEST PATTERN' : (s.key || '?')],
-    ['Free PSRAM', d.psram ? Math.round(d.psram / 1024) + ' KB' : '?'],
+    ['Brightness', d.brightness !== '' ? d.brightness + ' of 255' + nightNote + (+d.brightness === 0 ? ': panels off' : '') + then : '?'],
+    ['Showing', !online ? 'unknown (board offline)' : d.test ? 'TEST PATTERN' : (s.key || '?')],
+    ['Free PSRAM', was(d.psram ? Math.round(d.psram / 1024) + ' KB' : '?')],
   ] : [['Panels', online ? 'this firmware doesn\'t report panel health: update to 0.3.0 or later' : 'board offline']]);
   $('#test-pattern').disabled = !online || d.panel !== 'ok';
 
@@ -178,7 +184,7 @@ function render() {
     pwText = d.power_v.toFixed(2) + ' V, ' + d.power_a.toFixed(2) + ' A (' + (d.power_v * d.power_a).toFixed(1) + ' W)'
       + (d.power_v < 4.6 ? ': supply LOW' : lit && d.power_a < 0.1 ? ': panels drawing almost nothing, so probably dark' : lit ? ': panels lit' : '');
   }
-  kv($('#health-power'), [['5 V feed to the panels', pwText]]);
+  kv($('#health-power'), [['5 V feed to the panels', pw ? pwText + then : pwText]]);
 
   // ---- presence --------------------------------------------------------------
   const sens = d.sensor || (d.presence_sensor ? 'gpio' : 'none');
@@ -186,18 +192,18 @@ function render() {
   const [moveCm, stillCm] = (d.target_cm || ',').split(',').map(Number);
   const [moveE, stillE] = (d.target_energy || ',').split(',').map(Number);
   const near = d.target === '1' ? moveCm : d.target === '2' ? stillCm : d.target === '3' ? Math.min(moveCm, stillCm) : null;
-  const rows = [['Sensor', { none: 'not fitted', gpio: 'fitted (OUT pin only, no link status)', 'uart ok': 'connected', 'uart no data': 'NOT ANSWERING: check its TX/RX wires and 5 V' }[sens] || sens]];
+  const rows = [['Sensor', ({ none: 'not fitted', gpio: 'fitted (OUT pin only, no link status)', 'uart ok': 'connected', 'uart no data': 'NOT ANSWERING: check its TX/RX wires and 5 V' }[sens] || sens) + (sens === 'none' ? '' : then)]];
   if (d.sensor_fw) rows.push(['Sensor firmware', d.sensor_fw]);
   if (sens === 'uart ok') {
-    rows.push(['Right now', states[d.target] || '?']);
-    if (near != null) rows.push(['Distance', (near / 100).toFixed(1) + ' m (signal: moving ' + moveE + ', still ' + stillE + ')']);
+    rows.push(['Right now', online ? states[d.target] || '?' : 'unknown (board offline)']);
+    if (near != null && online) rows.push(['Distance', (near / 100).toFixed(1) + ' m (signal: moving ' + moveE + ', still ' + stillE + ')']);
   } else if (sens === 'gpio') {
-    rows.push(['Right now', d.presence ? 'someone there' : 'nobody']);
+    rows.push(['Right now', !online ? 'unknown (board offline)' : d.presence ? 'someone there' : 'nobody']);
   }
   if (sens !== 'none') rows.push(['Last saw someone', d.last_presence ? ago(d.last_presence) : 'not yet']);
   if (sens !== 'none') rows.push(['Wakes night mode', s.settings.night.presence_wake ? 'yes, for ' + s.settings.night.wake_minutes + ' min' : 'no (off in Night mode)']);
   kv($('#health-presence'), rows);
-  $('#radar').hidden = sens !== 'uart ok';
+  $('#radar').hidden = sens !== 'uart ok' || !online;
   if (sens === 'uart ok') {
     const dot = $('#radar-dot');
     dot.hidden = near == null;

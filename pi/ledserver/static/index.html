@@ -44,7 +44,8 @@
 
     <!-- Always visible, so previews and messages can be seen from any tab -->
     <div class="live">
-      <div class="panel-wrap"><canvas id="led" width="1024" height="256" aria-label="Live view of the display"></canvas></div>
+      <div class="panel-wrap"><canvas id="led" width="1024" height="256" aria-label="Live view of the display"></canvas>
+        <div id="board-off" role="status" hidden><strong id="board-off-title"></strong><span>No power, or no Wi-Fi. If it has power, its own screen says what's wrong.</span></div></div>
       <div class="nowbar"><p class="muted" id="now-showing"></p>
 <div class="rot" role="group" aria-label="Screen rotation">
 <button type="button" class="quiet" data-rot="prev" aria-label="Previous screen" title="Previous screen">&#9664;&#9664;</button>

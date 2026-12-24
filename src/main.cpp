@@ -229,26 +229,43 @@ static String feedOrigin() {
   return p < 0 ? u : u.substring(0, p);
 }
 
+static int lastHttpCode = 0;        // of the last poll: an HTTP status, or negative if there was no answer
+static bool outageWifi = false;     // this outage was (at some point) missing Wi-Fi, not just the Pi
+
+// Call on every failed cycle: the reason can change while it's off (Wi-Fi comes
+// back but the Pi hasn't), and the screen has to follow it.
 static void showOffline() {
+  String head, l0, l1;
+  if (WiFi.status() == WL_CONNECTED) {
+    head = lastHttpCode > 0 ? "Pi has a problem" : "Can't reach the Pi";
+    l0 = lastHttpCode > 0 ? feedOrigin().substring(7) + " answered error " + String(lastHttpCode)
+                          : "No answer from " + feedOrigin().substring(7);
+    l1 = "Wi-Fi is OK. Board " + WiFi.localIP().toString();
+  } else {
+    outageWifi = true;
+    head = "No Wi-Fi";
+    switch (wifisetup::problem()) {
+      case wifisetup::Problem::NotFound: l0 = "Can't find " + wifisetup::ssid(); break;
+      case wifisetup::Problem::Password: l0 = "Password refused by " + wifisetup::ssid(); break;
+      default: l0 = "Trying " + wifisetup::ssid();
+    }
+#if BUTTON_PIN >= 0
+    l1 = "Hold the button 10 s to change Wi-Fi";
+#endif
+  }
+  static String shown;
+  String all = head + l0 + l1;
+  if (offline && all == shown) return;  // don't restart the scrolling
+  shown = all;
   offline = true;
   lastBody = "";  // force a full redraw when the feed comes back
   feedHasClock = false;
   led::resetScreen(screen);
   led::applyField(screen, "label", "OFFLINE");
   led::applyField(screen, "accent", "#5a5a5a");
-  if (WiFi.status() == WL_CONNECTED) {
-    led::applyField(screen, "headline", "Feed offline");
-    String l0 = String("Can't reach ") + feedOrigin().substring(7);
-    String l1 = String("Board ") + WiFi.localIP().toString() + "  fw " FW_VERSION;
-    led::applyField(screen, "lines.0", l0.c_str());
-    led::applyField(screen, "lines.1", l1.c_str());
-  } else {
-    led::applyField(screen, "headline", "No Wi-Fi");
-    led::applyField(screen, "lines.0", ("Trying " + wifisetup::ssid()).c_str());
-#if BUTTON_PIN >= 0
-    led::applyField(screen, "lines.1", "Hold the button 10 s to change Wi-Fi");
-#endif
-  }
+  led::applyField(screen, "headline", head.c_str());
+  led::applyField(screen, "lines.0", l0.c_str());
+  led::applyField(screen, "lines.1", l1.c_str());
   setBrightness(BRIGHTNESS_MAX / 4);
 }
 
@@ -286,6 +303,7 @@ static void pollFeed() {
   }
   HTTPClient http;
   http.setTimeout(3000);
+  http.setConnectTimeout(1500);  // the button waits while this blocks
   if (!http.begin(FEED_URL)) return;
   http.addHeader("Authorization", "Bearer " DEVICE_TOKEN);
   http.addHeader("X-Device-Fw", FW_VERSION);
@@ -324,11 +342,15 @@ static void pollFeed() {
 #else
   http.addHeader("X-Device-Sensor", "none");
 #endif
+  // Tell the Pi about the outage that just ended, so the admin's log can say what it was.
+  if (offline) http.addHeader("X-Device-Outage", String(outageWifi ? "wifi " : "pi ") + String((millis() - lastFeedOk) / 1000));
   int code = http.GET();
+  lastHttpCode = code;
   if (code == 200) {
     presenceSeen = false;
     lastFeedOk = millis();
     offline = false;
+    outageWifi = false;
     String body = http.getString();
     if (body != lastBody) {  // only reset scrolling when the screen changes
       JsonDocument doc;
@@ -544,7 +566,8 @@ void setup() {
 
   // Start Wi-Fi before the panel: the panel's DMA buffers take most of the
   // internal RAM, and Wi-Fi fails to start if it comes second.
-  inWifiSetup = wifisetup::requested();
+  // Asked for with the button, or there is no network to join at all
+  inWifiSetup = wifisetup::requested() || !wifisetup::ssid().length();
   if (inWifiSetup) {
     wifisetup::begin(feedOrigin());
   } else {
@@ -629,10 +652,11 @@ void loop() {
 #else
   const bool holding = false;
 #endif
-  if (!holding && (now - lastPoll > kPollMs || lastPoll == 0)) {
+  wifisetup::watch(now);
+  if (!holding && (now - lastPoll > (offline ? 5000 : kPollMs) || lastPoll == 0)) {
     lastPoll = now;
     pollFeed();
-    if (!offline && now > kOfflineMs && millis() - lastFeedOk > kOfflineMs) showOffline();
+    if (now > kOfflineMs && millis() - lastFeedOk > kOfflineMs) showOffline();
   }
   if (now - lastFrame >= 33) {  // ~30 fps
     lastFrame = now;

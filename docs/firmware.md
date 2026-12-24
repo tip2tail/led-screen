@@ -16,10 +16,18 @@ Code: `src/main.cpp`, drawing in `lib/LedScreens`.
    field through `led::applyField()`, sets the brightness from
    `device.brightness` (capped at `BRIGHTNESS_MAX` 128), and starts an
    over-the-air update if `device.fw_version` differs from its own.
-6. No good poll for 30 s: shows a local **offline** screen (Wi-Fi name or the
-   address it can't reach, its own IP and firmware) at quarter brightness, and
-   goes back to the feed as soon as it answers.
+6. No good poll for 30 s: shows a local **OFFLINE** screen at quarter brightness,
+   kept up to date as the reason changes, and goes back to the feed as soon as it
+   answers:
 
+   | Screen | Means |
+   |---|---|
+   | No Wi-Fi: "Can't find ...", "Password refused by ..." or "Trying ..." | not on the network. Also says to hold the button 10 s to change Wi-Fi |
+   | Can't reach the Pi: "No answer from ..." | Wi-Fi is fine, the Pi or its server isn't |
+   | Pi has a problem: "... answered error 403" | the server answered with an error (403 = wrong device token) |
+
+   It retries Wi-Fi by itself, at least once a minute. With no network set at all
+   (an empty `WIFI_SSID`, nothing saved) it goes straight into Wi-Fi setup.
 7. Case button: `lib/LedScreens/src/HoldButton.h` decides what a hold means (on
    release) and `Renderer::renderHold()` draws the countdown. Feed polls wait
    while the button is held, so the countdown doesn't freeze. Its timing is

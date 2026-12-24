@@ -45,6 +45,39 @@ static bool save(const String& name, const String& pass) {
   return ok;
 }
 
+static volatile uint8_t failReason = 0;  // last disconnect reason that says something useful
+
+static bool isPasswordReason(uint8_t r) {
+  return r == WIFI_REASON_AUTH_FAIL || r == WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT || r == WIFI_REASON_HANDSHAKE_TIMEOUT;
+}
+
+static void listen() {
+  static bool on = false;
+  if (on) return;
+  on = true;
+  WiFi.onEvent([](arduino_event_id_t, arduino_event_info_t info) {
+    uint8_t r = info.wifi_sta_disconnected.reason;
+    if (isPasswordReason(r) || r == WIFI_REASON_NO_AP_FOUND) failReason = r;
+  }, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
+  WiFi.onEvent([](arduino_event_id_t, arduino_event_info_t) { failReason = 0; }, ARDUINO_EVENT_WIFI_STA_GOT_IP);
+}
+
+Problem problem() {
+  if (WiFi.status() == WL_CONNECTED || !failReason) return Problem::None;
+  return failReason == WIFI_REASON_NO_AP_FOUND ? Problem::NotFound : Problem::Password;
+}
+
+// The core reconnects by itself after most failures, but not all (it gives up if the
+// router refuses the password, as some do while starting up).
+void watch(uint32_t now) {
+  static uint32_t lastTry = 0;
+  if (WiFi.status() == WL_CONNECTED) { lastTry = now; return; }
+  if (now - lastTry < 60000) return;
+  lastTry = now;
+  WiFi.disconnect();
+  join();
+}
+
 String ssid() {
   String name, pass;
   load(name, pass);
@@ -54,6 +87,7 @@ String ssid() {
 void join() {
   String name, pass;
   load(name, pass);
+  listen();
   WiFi.begin(name.c_str(), pass.length() ? pass.c_str() : nullptr);
 }
 
@@ -94,7 +128,6 @@ static String origin;         // http://pi:8000, to check the new network reache
 static Stage stage = Stage::Waiting;
 static String newSsid, newPass, message;
 static uint32_t lastUse = 0, tryAt = 0, doneAt = 0;
-static volatile uint8_t failReason = 0;
 static String networks = "[]";
 static bool scanning = false;
 
@@ -196,7 +229,7 @@ static void finishTrying() {
     return;
   }
   uint8_t why = failReason;
-  bool badPassword = why == WIFI_REASON_AUTH_FAIL || why == WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT || why == WIFI_REASON_HANDSHAKE_TIMEOUT;
+  bool badPassword = isPasswordReason(why);
   if (now - tryAt > (badPassword ? 8000 : kTryMs)) {
     started = false;
     WiFi.disconnect();
@@ -215,8 +248,7 @@ void begin(const String& piOrigin) {
   WiFi.persistent(false);
   WiFi.mode(WIFI_AP_STA);
   WiFi.setAutoReconnect(false);
-  WiFi.onEvent([](arduino_event_id_t, arduino_event_info_t info) { failReason = info.wifi_sta_disconnected.reason; },
-               ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
+  listen();
   WiFi.softAPConfig(kAddress, kAddress, IPAddress(255, 255, 255, 0));
   bool up = WiFi.softAP(kHotspot, hotspotPassword().c_str(), 1, 0, 4);
   Serial.printf("wifi setup: hotspot %s %s, password %s, http://192.168.4.1/\n", kHotspot, up ? "up" : "FAILED",
