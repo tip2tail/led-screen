@@ -12,6 +12,7 @@
 #include <WiFi.h>
 #include <time.h>
 
+#include "HoldButton.h"
 #include "Renderer.h"
 #include "ScreenData.h"
 #include "secrets.h"
@@ -39,9 +40,14 @@
 #define PRESENCE_UART_TX -1
 #endif
 // Optional case button (momentary, between this pin and GND; internal pull-up).
-// Short press: next screen (and wakes night mode). Hold 3 s: restart. -1 = not fitted.
+// Short press: next screen (and wakes night mode). Hold 3 s, then let go: restart.
+// -1 = not fitted.
 #ifndef BUTTON_PIN
 #define BUTTON_PIN -1
+#endif
+// The board's own RGB light (WS2812), lit while the button is held. -1 = off.
+#ifndef STATUS_LED_PIN
+#define STATUS_LED_PIN -1
 #endif
 // Optional INA226 power monitor (I2C) in the 5 V feed to the panels: voltage and
 // current. Current is the real proof the panels are lit. -1 = not fitted.
@@ -69,8 +75,8 @@ static HUB75_I2S_CFG::i2s_pins kPins = {4, 5, 6, 7, 15, 16, 18, 8, 9, 10, 11, 13
 
 static MatrixPanel_I2S_DMA* panel = nullptr;
 static volatile bool presenceSeen = false;  // latched until the next poll
-static bool panelOk = false;
-static uint16_t buttonPresses = 0;  // short presses since boot, sent to the Pi      // begin() succeeded: DMA buffers allocated, output running
+static bool panelOk = false;      // begin() succeeded: DMA buffers allocated, output running
+static uint16_t buttonPresses = 0;  // short presses since boot, sent to the Pi
 static uint32_t frames = 0;       // frames drawn and flipped since boot
 static uint8_t brightnessNow = BRIGHTNESS_MAX;
 
@@ -387,36 +393,63 @@ static void updateClock() {
 // ---- case button -----------------------------------------------------------------
 #if BUTTON_PIN >= 0
 static uint32_t lastPoll = 0;  // shared with loop(): a press polls the Pi straight away
+static led::HoldButton button;
+static bool holdShown = false;       // the hold screen is up
+static uint8_t holdBrightness = 0;   // what to go back to afterwards
+
+// The board's own RGB light follows the hold too: blue = next screen,
+// amber = let go to restart, purple = let go for Wi-Fi setup.
+static void holdLight(uint32_t held) {
+#if STATUS_LED_PIN >= 0
+  static uint8_t last = 0;
+  uint8_t stage = !held ? 0 : button.wifiSetup && held >= led::kHoldWifiMs ? 3 : held >= led::kHoldRestartMs ? 2 : 1;
+  if (stage == last) return;
+  last = stage;
+  static const uint8_t rgb[4][3] = {{0, 0, 0}, {0, 0, 40}, {50, 20, 0}, {35, 0, 45}};
+  neopixelWrite(STATUS_LED_PIN, rgb[stage][0], rgb[stage][1], rgb[stage][2]);
+#endif
+}
+
+static void restartFromButton(uint32_t now) {
+  Serial.println("button: held 3 s and let go, restarting");
+  led::resetScreen(screen);
+  led::applyField(screen, "label", "RESTARTING");
+  led::applyField(screen, "headline", "Restarting...");
+  if (panelOk) {
+    setBrightness(BRIGHTNESS_MAX / 2);
+    renderer.render(canvas, screen, now);
+    panel->flipDMABuffer();
+  }
+  delay(800);
+  ESP.restart();
+}
+
 static void pollButton(uint32_t now) {
-  static bool down = false;
-  static uint32_t downAt = 0, lastChange = 0;
-  static bool held = false;
-  bool pressed = digitalRead(BUTTON_PIN) == LOW;
-  if (pressed != down && now - lastChange > 30) {  // 30 ms debounce
-    lastChange = now;
-    down = pressed;
-    if (down) {
-      downAt = now;
-      held = false;
-    } else if (!held && now - downAt < 3000) {
+  led::HoldButton::Event e = button.update(digitalRead(BUTTON_PIN) == LOW, now);
+  uint32_t held = button.heldMs(now);
+  holdLight(held);
+  bool show = held >= led::kHoldShowMs;
+  if (show != holdShown) {
+    holdShown = show;
+    if (show) {  // night mode may have the panels dimmed or off
+      holdBrightness = brightnessNow;
+      if (brightnessNow < BRIGHTNESS_MAX / 2) setBrightness(BRIGHTNESS_MAX / 2);
+    } else {
+      setBrightness(holdBrightness);
+    }
+  }
+  switch (e) {
+    case led::HoldButton::Event::Press:
       buttonPresses++;
       presenceSeen = true;  // a press also wakes night mode
       lastPoll = 0;         // ask the Pi for the next screen now
-    }
-  }
-  if (down && !held && now - downAt >= 3000) {
-    held = true;
-    Serial.println("button: held 3 s, restarting");
-    led::resetScreen(screen);
-    led::applyField(screen, "label", "RESTARTING");
-    led::applyField(screen, "headline", "Restarting...");
-    if (panelOk) {
-      setBrightness(BRIGHTNESS_MAX / 2);
-      renderer.render(canvas, screen, now);
-      panel->flipDMABuffer();
-    }
-    delay(800);
-    ESP.restart();
+      break;
+    case led::HoldButton::Event::Restart:
+      restartFromButton(now);
+      break;
+    case led::HoldButton::Event::WifiSetup:  // needs the setup hotspot (docs/backlog.md)
+    case led::HoldButton::Event::None:
+      break;
   }
 }
 #endif
@@ -486,7 +519,14 @@ void loop() {
   if (!radar.fw.length() && now - lastFwAsk > 30000) { lastFwAsk = now; radarAskFirmware(); }
 #endif
 
-  if (now - lastPoll > kPollMs || lastPoll == 0) {
+  // A poll can block for seconds, which would freeze the hold countdown, so wait
+  // for the button to come up (a stuck one stops counting after 30 s).
+#if BUTTON_PIN >= 0
+  bool holding = button.heldMs(now) > 0;
+#else
+  const bool holding = false;
+#endif
+  if (!holding && (now - lastPoll > kPollMs || lastPoll == 0)) {
     lastPoll = now;
     pollFeed();
     if (!offline && now > kOfflineMs && millis() - lastFeedOk > kOfflineMs) showOffline();
@@ -495,6 +535,11 @@ void loop() {
     lastFrame = now;
     if (panelOk) {
       if (testUntil && int32_t(now - testUntil) >= 0) { testUntil = 0; lastBody = ""; }
+#if BUTTON_PIN >= 0
+      if (holdShown) {
+        renderer.renderHold(canvas, button.heldMs(now), button.wifiSetup);
+      } else
+#endif
       if (testUntil) {
         drawTestPattern(now);
       } else {

@@ -147,13 +147,21 @@ Better than reaching for the board's tiny RST button through the case: one
 **momentary push button** (any 12 mm or 16 mm panel-mount, normally open) on
 the case, wired between **GPIO 21** and **GND**. No resistor: the firmware uses
 the ESP32's internal pull-up. Turn it on by uncommenting `-DBUTTON_PIN=21` in
-`platformio.ini` (firmware 0.3.3+); it's off until fitted.
+`platformio.ini`; it's on since 0.3.7, now the button is fitted.
 
 - **Short press**: next screen (also wakes the display in night mode, and
   cancels an admin preview).
-- **Hold 3 seconds**: shows "Restarting..." and restarts the board.
+- **Hold 3 seconds, then let go**: restarts the board. Nothing happens until
+  you let go, and letting go before 3 seconds is just a next-screen press.
 - Planned: **hold 10 seconds** for the Wi-Fi setup hotspot, once that backlog
-  item is built.
+  item is built. The hold screen already has this stage; it's hidden until
+  `button.wifiSetup` is turned on in `src/main.cpp`.
+- **While it's held** (from 0.4 s) the display counts down to the next stage and
+  says what letting go will do. The board's own RGB light shows the same: blue =
+  next screen, amber = let go to restart (purple = Wi-Fi setup, later). It uses
+  GPIO 48 (`-DSTATUS_LED_PIN=48`); some boards need their "RGB" solder pads
+  bridged before the light works at all.
+- Held for over 30 seconds it's treated as stuck and ignored.
 
 Keep the board's own **EN (reset)** and **BOOT** buttons reachable through
 small pin-holes in the case: EN for a hard reset if the firmware ever hangs,

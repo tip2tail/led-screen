@@ -229,7 +229,7 @@ function render() {
   for (const v of tr.services || []) {
     const li = document.createElement('li'), sp = document.createElement('span');
     const late = v.real && v.real !== v.sched ? ' (exp ' + hm(v.real) + ')' : '';
-    sp.textContent = hm(v.sched) + ' ' + (v.passing || !v.passenger ? (v.passenger ? 'passing ' : 'freight ') + v.headcode + ' ' + v.origin + ' to ' + v.dest + ', ' + v.operator
+    sp.textContent = hm(v.sched) + ' ' + (v.passing || !v.passenger ? ({ecs: 'ECS ', light: 'light engine ', freight: 'freight '}[v.kind] || 'passing ') + v.headcode + ' ' + v.origin + ' to ' + v.dest + ', ' + v.operator
       : v.dest + (v.platform ? ', platform ' + v.platform : '')) + late + (v.units?.length ? ', ' + v.units.join('+') : '');
     li.append(chip(v.cancelled ? 'Cancelled' : late ? 'Late' : 'On time', v.cancelled ? 'bad' : late ? '' : 'ok'), sp); tl.append(li);
   }

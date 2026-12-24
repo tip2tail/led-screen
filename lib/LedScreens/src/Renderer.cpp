@@ -1,5 +1,6 @@
 #include "Renderer.h"
 #include "Font5x7.h"
+#include "HoldButton.h"
 #include "Text.h"
 
 namespace led {
@@ -288,6 +289,59 @@ void Renderer::render(Canvas& c, const ScreenData& d, uint32_t nowMs) {
                     d.lineColor[0], t, sp, hold);
       break;
     }
+  }
+}
+
+static void drawCentred(Canvas& c, int16_t y, const char* s, uint8_t scale, Rgb col) {
+  drawText(c, int16_t((kWidth - textWidth(s, scale)) / 2), y, s, scale, col);
+}
+
+// before + whole seconds left (rounded up) + after
+static void drawCountdown(Canvas& c, int16_t y, const char* before, uint32_t msLeft, const char* after,
+                          uint8_t scale, Rgb col) {
+  char s[48];
+  int n = 0;
+  for (; *before && n < 40; before++) s[n++] = *before;
+  uint32_t secs = (msLeft + 999) / 1000;
+  if (secs >= 10) s[n++] = char('0' + secs / 10 % 10);
+  s[n++] = char('0' + secs % 10);
+  for (; *after && n < 47; after++) s[n++] = *after;
+  s[n] = 0;
+  drawCentred(c, y, s, scale, col);
+}
+
+void Renderer::renderHold(Canvas& c, uint32_t heldMs, bool wifi) {
+  static const Rgb kGrey = {170, 170, 170}, kTrack = {45, 45, 45};
+  static const Rgb kNext = {60, 140, 255}, kRestart = {255, 150, 0}, kWifi = {200, 80, 255};
+  const bool restart = heldMs >= kHoldRestartMs;
+  const bool setup = wifi && heldMs >= kHoldWifiMs;
+  const Rgb col = setup ? kWifi : restart ? kRestart : kNext;
+
+  c.clear();
+  fillRect(c, 0, 0, kWidth, 9, Rgb{60, 60, 60});
+  drawCentred(c, 1, "BUTTON HELD", 1, kWhite);
+
+  if (setup) {
+    drawCentred(c, 15, "LET GO: WI-FI SETUP", 2, col);
+  } else if (restart) {
+    drawCentred(c, 15, "LET GO TO RESTART", 2, col);
+    if (wifi) drawCountdown(c, 35, "or keep holding: Wi-Fi setup in ", kHoldWifiMs - heldMs, " s", 1, kGrey);
+  } else {
+    drawCountdown(c, 15, "Restart in ", kHoldRestartMs - heldMs, "", 2, kWhite);
+    drawCentred(c, 35, "Let go now for the next screen", 1, kGrey);
+  }
+
+  // Progress bar, in the colour of each stage it has passed through, with a
+  // gap where one stage ends and the next begins.
+  const int16_t x0 = 4, w = kWidth - 8, y = 50, h = 8;
+  const uint32_t total = wifi ? kHoldWifiMs : kHoldRestartMs;
+  const uint32_t done = heldMs < total ? heldMs : total;
+  const int16_t fill = int16_t(done * uint32_t(w) / total);
+  const int16_t mark = int16_t(kHoldRestartMs * uint32_t(w) / total);
+  for (int16_t x = 0; x < w; x++) {
+    if (wifi && (x == mark || x == mark - 1)) continue;
+    Rgb p = x >= fill ? kTrack : setup || (restart && !wifi) ? col : x < mark ? kNext : kRestart;
+    fillRect(c, int16_t(x0 + x), y, 1, h, p);
   }
 }
 

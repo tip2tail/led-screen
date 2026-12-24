@@ -17,6 +17,10 @@ class Renderer {
   // on the ESP32, performance.now() in the emulator); it drives scrolling.
   void render(Canvas& c, const ScreenData& d, uint32_t nowMs);
 
+  // The case button is being held: say what letting go now will do, and count
+  // down to the next stage. wifi adds the 10 s Wi-Fi setup stage.
+  void renderHold(Canvas& c, uint32_t heldMs, bool wifi);
+
   // Scroll speed in dots per second and the pause before scrolling starts.
   uint16_t scrollSpeed = 32;
   uint16_t scrollHoldMs = 2000;

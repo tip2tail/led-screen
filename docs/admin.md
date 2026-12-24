@@ -177,7 +177,10 @@ platform), plus the next one the other way. Passing trains and freight only
 appear with RTT's **detailed mode** (`allowDetailed`) on the key; the Pi
 already asks for it, so they appear as soon as RTT grants it: each interrupts
 for its last 3 minutes ("FREIGHT PASSING", headcode, operator, origin >
-destination). Unit and loco numbers need an allocation entitlement
+destination). RTT only says whether a train carries passengers, so the label for
+the rest comes from the headcode's first digit: 5 is "ECS PASSING" (empty
+coaching stock), 0 is "LIGHT ENGINE PASSING", 4, 6, 7 and 8 (or no headcode) are
+"FREIGHT PASSING", and anything else is "TRAIN PASSING". Unit and loco numbers need an allocation entitlement
 (`allowAllocationsPassenger` for passenger trains; freight allocations are
 enterprise-only per RTT's spec). Press **Test** on the key to see what it has.
 Spec: https://realtimetrains.github.io/api-specification/

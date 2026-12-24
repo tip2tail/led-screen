@@ -6,6 +6,7 @@ any browser by double-clicking it; no server needed.
 
 - Pick a sample screen, or edit the JSON: the display redraws as you type.
 - Controls for brightness, the smoked acrylic look and scroll speed.
+- **Hold the case button** shows the screen the board draws while the button is held.
 - **Start polling** fetches the feed URL (default `http://localhost:8000/screen`)
   the same way the ESP32 does. Run `python pi\mock_feed.py` first (it sends
   `Access-Control-Allow-Origin: *` so the page can poll it).

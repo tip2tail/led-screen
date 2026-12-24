@@ -629,10 +629,21 @@ class Trains(Module):
                 out.append({**s, "when": when})
         return sorted(out, key=lambda s: s["when"])
 
+    @staticmethod
+    def kind(s: dict) -> str:
+        """passenger, ecs, light, freight or other, from the first digit of the headcode.
+        RTT only says whether a train carries passengers; not carrying them isn't always freight."""
+        if s["passenger"]:
+            return "passenger"
+        # 5 = empty coaching stock, 0 = light engine, 4/6/7/8 = freight. The rest (1, 2, 3, 9)
+        # can be empty, test, railhead or mail trains, so they get no particular name.
+        # No headcode: assume freight.
+        return {"5": "ecs", "0": "light", "1": "other", "2": "other", "3": "other", "9": "other"}.get(s["headcode"][:1], "freight")
+
     def describe(self, s: dict) -> str:
         if s["passenger"] and not s["passing"]:
             return ascii_text(f"{self.hhmm(s['sched'])} {s['dest']}")
-        what = "Freight" if not s["passenger"] else "Pass"
+        what = {"ecs": "ECS", "light": "Light loco", "freight": "Freight"}.get(self.kind(s), "Pass")
         return ascii_text(f"{self.hhmm(s['real'] or s['sched'])} {what} {s['headcode']} {s['dest']}")
 
     def screen(self, now: dt.datetime) -> dict | None:
@@ -659,11 +670,12 @@ class Trains(Module):
         return {"mode": "train", "layout": "train", "label": ascii_text(f"TRAINS {station}".upper())[:23], "accent": "#1a237e",
                 "headline": self.describe(first), "headline_color": "#ffffff", "lines": lines, "line_colors": cols}
     def passing_screen(self, s: dict) -> dict:
-        freight = not s["passenger"]
+        kind = self.kind(s)
+        label = {"ecs": "ECS PASSING", "light": "LIGHT ENGINE PASSING", "freight": "FREIGHT PASSING"}.get(kind, "TRAIN PASSING")
         route = f"{s['origin']} > {s['dest']}" if s["origin"] else s["dest"]
         units = "/".join(s["units"])
-        return {"mode": "train", "layout": "train", "label": "FREIGHT PASSING" if freight else "TRAIN PASSING",
-                "accent": "#6d4c41" if freight else "#1a237e",
+        return {"mode": "train", "layout": "train", "label": label,
+                "accent": "#6d4c41" if kind in ("freight", "light") else "#1a237e",
                 "headline": ascii_text(f"{s['headcode']} {s['operator']}".strip()), "headline_color": "#ffffff",
                 "lines": [ascii_text(route), ascii_text(f"Passing {self.hhmm(s['real'] or s['sched'])}" + (f"  {units}" if units else ""))],
                 "line_colors": ["#ffd54f", "#9a9a9a"]}
@@ -685,7 +697,7 @@ class Trains(Module):
         return {"calls_today": self.calls["n"] if self.calls["day"] == dt.date.today().isoformat() else 0,
                 "cap": int(self.cfg().get("daily_cap", 800)), "detailed": d.get("detailed", False), "quiet": d.get("quiet", False),
                 "entitlements": self.entitlements, "station": d.get("station", ""),
-                "services": [{k: v for k, v in s.items() if k != "when"} for s in self.upcoming(local_now())[:8]]}
+                "services": [{**{k: v for k, v in s.items() if k != "when"}, "kind": self.kind(s)} for s in self.upcoming(local_now())[:8]]}
 
 
 # ---- bin day -------------------------------------------------------------------
