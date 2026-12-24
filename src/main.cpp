@@ -174,6 +174,11 @@ static void radarPoll() {
     uint8_t b = Serial1.read();
     if (radar.len == 0 && b != 0xF4 && b != 0xFD) continue;  // wait for a frame header
     if (radar.len < sizeof radar.buf) radar.buf[radar.len++] = b;
+    if (radar.len >= 2 && radar.len <= 4 && b != radar.buf[0] - (radar.len - 1)) {
+      radar.len = 0;  // headers count down (F4 F3 F2 F1, FD FC FB FA): this was data, not a header
+      if (b == 0xF4 || b == 0xFD) radar.buf[radar.len++] = b;
+      continue;
+    }
     if (radar.len == 6) {  // header + length known
       uint16_t l = radar.buf[4] | radar.buf[5] << 8;
       if (l + 10 > sizeof radar.buf) { radar.len = 0; continue; }
@@ -601,6 +606,7 @@ void setup() {
   }
 
 #if PRESENCE_UART_RX >= 0
+  Serial1.setRxBufferSize(1024);  // about 4 s of reports: a slow poll mustn't lose any
   Serial1.begin(256000, SERIAL_8N1, PRESENCE_UART_RX, PRESENCE_UART_TX);
   delay(100);
   radarAskFirmware();

@@ -93,12 +93,11 @@ Tested 20 December 2026: 0.2.0 updated itself to 0.2.1 in about a minute.
 
 ## Presence sensor (optional)
 
-HLK-LD2410C mmWave sensor (not bought yet). Its OUT pin goes high while
+HLK-LD2410C mmWave sensor (wired up 24 December 2026; switched on in firmware 0.3.11). Its OUT pin goes high while
 someone is there. Wire it as in [hardware.md](hardware.md#presence-sensor),
-then uncomment `-DPRESENCE_PIN=17` in `platformio.ini`, bump the version
-and update. The board latches any "high" between polls and reports it; the Pi
-decides whether to wake from night mode (admin, Night mode tab). Untested
-until the sensor arrives.
+with `-DPRESENCE_PIN=17`, `-DPRESENCE_UART_RX=38` and `-DPRESENCE_UART_TX=39` in
+`platformio.ini`. The board latches any "high" between polls and reports it; the Pi
+decides whether to wake from night mode (admin, Night mode tab).
 
 Serial output (115200 baud, COM port):
 
