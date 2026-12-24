@@ -65,6 +65,11 @@ code{background:#0b0d10;border:1px solid var(--line);border-radius:4px;padding:1
     <label><input type="checkbox" id="seam"> Mark the panel seam</label>
     <label>Scroll speed <input type="range" id="speed" min="10" max="80" value="32"></label>
   </div>
+  <div class="controls">
+    <button id="hold" type="button">Hold the case button</button>
+    <label><input type="checkbox" id="holdWifi"> Include Wi-Fi setup at 10 s (not in the firmware yet)</label>
+    <span class="status" id="holdStatus" role="status"></span>
+  </div>
 
   <div class="grid">
     <section class="card">
@@ -177,11 +182,24 @@ function paint() {
 let frames = 0, fpsT = performance.now();
 function loop(t) {
   tickClock();
-  ex.emu_render(t >>> 0);
+  const held = holdStart === null ? 0 : t - holdStart;
+  if (held >= 400) ex.emu_render_hold(held >>> 0, $('holdWifi').checked ? 1 : 0);
+  else ex.emu_render(t >>> 0);
   paint();
   frames++;
   if (t - fpsT > 1000) { $('fps').textContent = frames + ' fps, ' + D + ' screen px per dot'; frames = 0; fpsT = t; }
   requestAnimationFrame(loop);
+}
+
+// Same stages as lib/LedScreens/src/HoldButton.h: the action happens on release.
+let holdStart = null;
+function holdDown() { if (holdStart === null) { holdStart = performance.now(); $('holdStatus').textContent = ''; } }
+function holdUp() {
+  if (holdStart === null) return;
+  const ms = performance.now() - holdStart;
+  holdStart = null;
+  $('holdStatus').textContent = 'Let go after ' + (ms / 1000).toFixed(1) + ' s: ' +
+    (ms >= 30000 ? 'ignored (stuck button)' : ms >= 10000 && $('holdWifi').checked ? 'Wi-Fi setup' : ms >= 3000 ? 'restart' : 'next screen');
 }
 
 let current = null;
@@ -229,6 +247,12 @@ async function start() {
     try { await navigator.clipboard.writeText($('json').value); $('jsonStatus').textContent = 'Copied.'; }
     catch { $('jsonStatus').textContent = 'Copy was blocked; select the text and copy it instead.'; }
   });
+  $('hold').style.touchAction = 'none';
+  $('hold').addEventListener('pointerdown', e => { $('hold').setPointerCapture(e.pointerId); holdDown(); });
+  for (const n of ['pointerup', 'pointercancel', 'blur']) $('hold').addEventListener(n, holdUp);
+  $('hold').addEventListener('contextmenu', e => e.preventDefault());
+  $('hold').addEventListener('keydown', e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); holdDown(); } });
+  $('hold').addEventListener('keyup', holdUp);
   $('speed').addEventListener('input', () => ex.emu_set_scroll(+$('speed').value, 2000));
   $('tint').addEventListener('change', () => $('glass').classList.toggle('tint', $('tint').checked));
   $('seam').addEventListener('change', () => $('glass').classList.toggle('showseam', $('seam').checked));

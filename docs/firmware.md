@@ -19,6 +19,11 @@ Code: `src/main.cpp`, drawing in `lib/LedScreens`.
    address it can't reach, its own IP and firmware) at quarter brightness, and
    goes back to the feed as soon as it answers.
 
+7. Case button: `lib/LedScreens/src/HoldButton.h` decides what a hold means (on
+   release) and `Renderer::renderHold()` draws the countdown. Feed polls wait
+   while the button is held, so the countdown doesn't freeze. Its timing is
+   tested on a PC by `tools/test_hold.cpp`.
+
 What the board sends with every poll (the admin page's Health tab):
 
 | Header | |
