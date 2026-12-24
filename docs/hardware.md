@@ -127,16 +127,23 @@ The board can't see its own LEDs. Current drawn from the 5 V feed is the proof
 they're lit (a dark panel draws a fraction of an amp; a lit one, amps).
 Module: the red board with screw terminals sold as "20 A" INA226.
 
-- **Power side**: put the module's IN+/IN- screw terminals in series with the
-  **+5 V wire to the panels** (supply + to IN+, IN- to the panels' +5 V). GND
-  stays as it is. VBUS (if the board has the pin) to IN- so it reads the
-  panels' voltage.
-- **Logic side**: VCC 3.3 V, GND, SDA GPIO 1, SCL GPIO 2 (`-DINA226_SDA=1
-  -DINA226_SCL=2`). Default I2C address 0x40 (A0/A1 to GND).
-- **Shunt value**: read the marking on the big flat resistor. `R002` = 2 mOhm
-  (`-DINA226_SHUNT_MOHM=2`, reads to about 40 A), `R010` = 10 mOhm (the
-  default, reads to 8.19 A, enough for 36 W at 5 V but close). A blue module
-  marked `R100` (0.1 Ohm) only reads to 0.8 A: don't use it here.
+Seen from the front with the terminals at the top, left to right: **V+**,
+**Current +** (orange block), **Current −**, **V−** (green block). They're printed on the back.
+
+| Module | Connect to |
+|---|---|
+| Current + | 5 V from the converter (Wago 2) |
+| Current − | 5 V to the panels (Wago 4). **Never GND**: that would short the supply |
+| V+ | 5 V as well. The voltage is measured here and nowhere else: unwired, it reads about 0 V and the Health tab says so |
+| V− | GND (same as the GND pin) |
+| VCC | 3.3 V from the ESP32 (not 5 V: its pull-ups would put 5 V on the signal pins) |
+| GND | GND |
+| SDA, SCL | GPIO 1, GPIO 2 (`-DINA226_SDA=1 -DINA226_SCL=2`) |
+
+- **Address**: found automatically (0x40 to 0x4F), whichever A0/A1 pads are soldered.
+- **Shunt value**: the big flat resistor on ours is marked `R002` = 2 mOhm
+  (`-DINA226_SHUNT_MOHM=2`), which reads to about 40 A. For a module marked `R010`
+  use 10 (reads to 8.19 A). A wrong value scales every current reading.
 
 The Health tab shows volts, amps and watts, and the board log records "supply
 low" (under 4.6 V) and "panels drawing almost nothing while they should be lit"

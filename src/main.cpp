@@ -59,11 +59,8 @@
 #ifndef INA226_SCL
 #define INA226_SCL -1
 #endif
-#ifndef INA226_ADDR
-#define INA226_ADDR 0x40
-#endif
 #ifndef INA226_SHUNT_MOHM
-#define INA226_SHUNT_MOHM 10  // R010 shunt: reads up to 8.19 A
+#define INA226_SHUNT_MOHM 2  // R002 shunt: reads up to 40.96 A, in steps of 1.25 mA
 #endif
 #ifndef DEVICE_TOKEN
 #error "Add DEVICE_TOKEN to include/secrets.h (on the Pi: led-display device-token)"
@@ -94,25 +91,40 @@ static uint32_t testUntil = 0;
 // ---- INA226 power monitor ------------------------------------------------------
 #if INA226_SDA >= 0
 static bool inaOk = false;
+static uint8_t inaAddr = 0x40;
 
 static bool inaWrite(uint8_t reg, uint16_t v) {
-  Wire.beginTransmission(INA226_ADDR);
+  Wire.beginTransmission(inaAddr);
   Wire.write(reg); Wire.write(v >> 8); Wire.write(v & 0xFF);
   return Wire.endTransmission() == 0;
 }
 
 static bool inaRead(uint8_t reg, int16_t& v) {
-  Wire.beginTransmission(INA226_ADDR);
+  Wire.beginTransmission(inaAddr);
   Wire.write(reg);
-  if (Wire.endTransmission(false) != 0 || Wire.requestFrom(INA226_ADDR, 2) != 2) return false;
+  if (Wire.endTransmission(false) != 0 || Wire.requestFrom(inaAddr, uint8_t(2)) != 2) return false;
   v = int16_t(Wire.read() << 8 | Wire.read());
   return true;
 }
 
 static void inaBegin() {
-  Wire.begin(INA226_SDA, INA226_SCL, 100000);
-  // average 16 samples, 1.1 ms conversions, shunt and bus continuous
-  inaOk = inaWrite(0x00, 0x4527);
+  static bool started = false;
+  static uint32_t lastLook = 0;
+  if (started && millis() - lastLook < 30000) return;  // a bus with nothing on it is slow to search
+  lastLook = millis();
+  if (!started) {
+    started = Wire.begin(INA226_SDA, INA226_SCL, 100000);
+    Wire.setTimeOut(20);
+  }
+  // Its address depends on the A0/A1 solder pads: look for the chip's maker ID ("TI").
+  for (uint8_t a = 0x40; a <= 0x4F && !inaOk; a++) {
+    int16_t id;
+    inaAddr = a;
+    // average 16 samples, 1.1 ms conversions, shunt and bus continuous
+    inaOk = inaRead(0xFE, id) && id == 0x5449 && inaWrite(0x00, 0x4527);
+  }
+  if (inaOk) Serial.printf("ina226: found at 0x%02X\n", inaAddr);
+  delay(inaOk ? 40 : 0);  // first averaged reading takes 35 ms
 }
 
 // "5.03V 2.41A", or "" if the chip doesn't answer

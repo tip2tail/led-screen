@@ -103,6 +103,7 @@ class App:
             level = "info" if state == "ok" else "warn"
             text = {"ok": "Panel power OK", "low": f"Panel supply low: {new['power']}",
                     "dark": f"Panels drawing almost no current ({new['power']}) while they should be lit",
+                    "nosense": "Power monitor can't see the 5 V: check the wire to its V+ terminal",
                     "missing": "Power monitor not answering (check SDA/SCL and its power)"}[state]
             event("board", text, level)
 
@@ -177,6 +178,8 @@ def power_state(d: dict) -> str:
     v, a = d.get("power_v"), d.get("power_a")
     if v is None:
         return ""
+    if v < 1:  # the board runs from the same 5 V, so this is the sense wire, not the supply
+        return "nosense"
     if v < 4.6:
         return "low"
     try:

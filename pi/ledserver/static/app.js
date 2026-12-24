@@ -182,7 +182,7 @@ function render() {
   else if (d.power_v != null) {
     const lit = d.panel === 'ok' && +d.brightness > 0;
     pwText = d.power_v.toFixed(2) + ' V, ' + d.power_a.toFixed(2) + ' A (' + (d.power_v * d.power_a).toFixed(1) + ' W)'
-      + (d.power_v < 4.6 ? ': supply LOW' : lit && d.power_a < 0.1 ? ': panels drawing almost nothing, so probably dark' : lit ? ': panels lit' : '');
+      + (d.power_v < 1 ? ': check the wire to the monitor\'s V+ terminal' : d.power_v < 4.6 ? ': supply LOW' : lit && d.power_a < 0.1 ? ': panels drawing almost nothing, so probably dark' : lit ? ': panels lit' : '');
   }
   kv($('#health-power'), [['5 V feed to the panels', pw ? pwText + then : pwText]]);
 
