@@ -15,6 +15,7 @@ a { color: #8fc3ff; }
 header { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
 #chips { display: flex; gap: 6px; flex-wrap: wrap; flex: 1; }
 .chip { font-size: .8rem; padding: 2px 8px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+#stale { position: sticky; top: 0; z-index: 2; display: flex; gap: 10px; align-items: center; justify-content: space-between; margin: 0 0 10px; padding: 8px 12px; background: var(--card); border: 1px solid var(--warn); border-radius: 8px; color: var(--warn); }
 .chip.ok { border-color: var(--ok); color: var(--ok); }
 .chip.bad { border-color: var(--bad); color: var(--bad); }
 .live { }

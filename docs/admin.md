@@ -71,6 +71,12 @@ Files are `/var/lib/led-display/logs/<kind>-<date>.jsonl`: only events are writt
 are deleted automatically. Code: `pi/ledserver/eventlog.py`.
 ## Health tab
 
+The page asks the Pi for new values every 2 seconds. If they stop arriving for
+7 seconds (server unreachable, not answering, or the Cloudflare sign-in expired), a
+"Not live" notice at the top says how old the values are and why, with a Reload button.
+"... ago" times use the Pi's clock, so a phone or laptop clock that is slightly out
+doesn't matter.
+
 - **Board**: online, IP, firmware, Wi-Fi signal, uptime, free memory.
 - **Panels**: driver started or failed, frames a second (proof it's still
   drawing), size, brightness (and night mode), what's showing, free PSRAM.

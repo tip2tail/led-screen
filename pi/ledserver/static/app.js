@@ -3,11 +3,14 @@ const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 let state = null, editing = false, viewerStarted = false;
 
-async function api(method, path, body, raw) {
-  const opts = { method, headers: { 'X-LED': '1' }, credentials: 'same-origin' };
+async function api(method, path, body, raw, timeout) {
+  // redirect 'manual': the API never redirects, so one is Cloudflare Access asking for a new sign-in
+  const opts = { method, headers: { 'X-LED': '1' }, credentials: 'same-origin', redirect: 'manual' };
+  if (timeout) opts.signal = AbortSignal.timeout(timeout);
   if (raw) { opts.body = raw; opts.headers['Content-Type'] = 'application/octet-stream'; }
   else if (body !== undefined) { opts.body = JSON.stringify(body); opts.headers['Content-Type'] = 'application/json'; }
   const r = await fetch(path, opts);
+  if (r.type === 'opaqueredirect') throw Object.assign(new Error('Sign-in has expired'), { expired: true });
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(new Error(data.error || r.statusText), { status: r.status, data });
   return data;
@@ -113,7 +116,8 @@ function readBins() {
 }
 
 // ---- rendering -------------------------------------------------------------
-const ago = t => { if (!t) return 'never'; const s = Math.round(Date.now() / 1000 - t); return s < 90 ? s + ' s ago' : s < 5400 ? Math.round(s / 60) + ' min ago' : Math.round(s / 3600) + ' h ago'; };
+let clockSkew = 0;  // Pi clock minus this device's clock, in seconds: the times shown come from the Pi
+const ago = t => { if (!t) return 'never'; const s = Math.max(0, Math.round(Date.now() / 1000 + clockSkew - t)); return s < 90 ? s + ' s ago' : s < 5400 ? Math.round(s / 60) + ' min ago' : Math.round(s / 3600) + ' h ago'; };
 const dur = s => { s = Math.round(s); const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return (d ? d + 'd ' : '') + h + 'h ' + m + 'm'; };
 function kv(dl, rows) { dl.innerHTML = ''; for (const [k, v] of rows) { const dt = document.createElement('dt'), dd = document.createElement('dd'); dt.textContent = k; dd.textContent = v; dl.append(dt, dd); } }
 function chip(text, cls) { const c = document.createElement('span'); c.className = 'chip ' + (cls || ''); c.textContent = text; return c; }
@@ -314,13 +318,29 @@ function render() {
   }
 }
 
+let asked = 0, shown = 0, waiting = 0, lastGood = 0, problem = '';
+function showStale() {
+  const old = lastGood ? Math.round((performance.now() - lastGood) / 1000) : 0;
+  $('#stale').hidden = !lastGood || old < 7;
+  $('#stale-text').textContent = 'Not live: these values are ' + age(old) + ' old. ' + (problem || 'Waiting for the server.');
+}
+const age = s => s < 90 ? s + ' s' : s < 5400 ? Math.round(s / 60) + ' min' : Math.round(s / 3600) + ' h';
+
 async function refresh() {
+  const n = ++asked;
+  waiting++;
   try {
-    state = await api('GET', '/api/state');
+    const got = await api('GET', '/api/state', undefined, undefined, 10000);
+    if (n < shown) return;  // a newer answer is already on the page
+    shown = n; state = got; clockSkew = got.now - Date.now() / 1000;
     $('#login').hidden = true; $('#admin').hidden = false;
     if (!viewerStarted) { viewerStarted = true; await LedViewer.start($('#led')); }
     render();
+    lastGood = performance.now(); problem = '';
   } catch (e) {
+    problem = e.expired ? 'Your sign-in has expired: reload the page.' : e.name === 'TimeoutError' ? 'The server is not answering.'
+      : e.status ? 'The server answered with an error (' + e.status + ').' : e instanceof TypeError ? 'The server can\'t be reached.' : 'Page error: ' + e.message;
+    if (!e.status) console.error(e);
     if (e.status === 401) {
       $('#admin').hidden = true; $('#login').hidden = false;
       if (e.data?.setup) $('#login-error').textContent = 'No password set yet. On the Pi run: sudo led-display set-password';
@@ -334,7 +354,7 @@ async function refresh() {
       }
       $('#login-form').hidden = false; $('#access-again').hidden = true;
     }
-  }
+  } finally { waiting--; showStale(); }
 }
 
 // ---- events ------------------------------------------------------------------
@@ -620,4 +640,5 @@ $('#fw-form').onsubmit = async e => {
 for (const c of $$('input[type=checkbox]')) c.setAttribute('role', 'switch');
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 refresh();
-setInterval(refresh, 2000);
+setInterval(() => { showStale(); if (!waiting) refresh(); }, 2000);
+$('#stale-reload').onclick = () => location.reload();
