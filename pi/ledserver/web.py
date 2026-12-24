@@ -38,7 +38,7 @@ from pathlib import Path
 
 from . import __version__
 from .access import AccessVerifier
-from . import eventlog, keys
+from . import backup, eventlog, keys
 from .eventlog import event
 from .live import Live
 from .modules import ascii_text, local_now
@@ -72,6 +72,7 @@ class App:
         self.live = Live()
         self.board_online = False
         self.power_state = ""
+        self.backup_state = ""
         self.last_presence_log = 0.0
         self.seen_users: dict[str, float] = {}  # Access user -> last sign-in logged
         threading.Thread(target=self._watch_board, daemon=True).start()
@@ -84,6 +85,20 @@ class App:
                 self.board_online = False
                 self.power_state = ""
                 event("board", "Board offline (no poll for 30 s)", "warn")
+            self.check_backup()
+
+    def check_backup(self) -> None:
+        # log changes only: one line when backups start failing, one when they recover
+        b = backup.state()
+        if b["state"] == self.backup_state:
+            return
+        was, self.backup_state = self.backup_state, b["state"]
+        if b["state"] == "failed":
+            event("server", f"Backup failed: {b['error']}", "error")
+        elif b["state"] == "late":
+            event("server", "No backup for more than 36 hours", "error")
+        elif b["state"] == "ok" and was in ("failed", "late"):
+            event("server", "Backup working again")
 
     def health_events(self, old: dict, new: dict) -> None:
         # log changes of state only, so a fault is one line, not one a poll
@@ -856,6 +871,7 @@ def make_handler(app: App):
                 "messages": app.store.active_messages(),
                 "device": app.store.device,
                 "modules": app.store.module_status,
+                "backup": backup.state(),
                 "bins_upcoming": app.registry["bins"].upcoming(dt.date.today()) if "bins" in app.registry else [],
                 "keys": keys.status(app.store),
                 "trains": app.registry["trains"].summary() if "trains" in app.registry else {},

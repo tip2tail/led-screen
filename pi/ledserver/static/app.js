@@ -131,6 +131,7 @@ function render() {
     chip(n.night ? (n.woken ? 'Night mode, woken' : 'Night mode') : 'Day'),
     chip('Brightness ' + (s.feed.device?.brightness ?? '?')),
     ...(d.fw ? [chip('Firmware ' + d.fw)] : []),
+    ...(['failed', 'late'].includes(s.backup?.state) ? [chip('Backup ' + s.backup.state, 'bad')] : []),
     chip(s.auth?.method === 'access' ? 'Signed in as ' + s.auth.user : 'Password login'));
   $('#logout').dataset.access = s.auth?.method === 'access' ? '1' : '';
   const own = liveNow();
@@ -161,6 +162,14 @@ function render() {
     ['Firmware', was(d.fw || '?')], ['Wi-Fi signal', was(d.rssi ? d.rssi + ' dBm' : '?')],
     ['Board uptime', was(d.uptime ? dur(+d.uptime) : '?')], ['Free memory', was(d.heap ? Math.round(d.heap / 1024) + ' KB' : '?')],
     ['Last update attempt', d.ota || 'none'], ['Server', 'v' + s.server.version + ', up ' + dur(s.server.uptime)],
+  ]);
+  // ---- backup ---------------------------------------------------------------
+  const b = s.backup || { state: 'none' };
+  kv($('#health-backup'), b.state === 'none' ? [['Nightly backup', 'not set up yet: run tools\\setup-backup.ps1 on the Surface']] : [
+    ['Nightly backup', { ok: 'working', failed: 'FAILED: ' + b.error, late: 'LATE: nothing for more than 36 hours' }[b.state]],
+    ['Last good backup', b.last_ok ? ago(b.last_ok) + (b.size ? ', ' + (b.size / 1e6).toFixed(1) + ' MB' : '') : 'never'],
+    ...(b.state === 'failed' ? [['Last try', ago(b.tried)]] : []),
+    ...(b.last_ok ? [['Kept', b.count + ' in ' + b.destination.replace(/^gdrive:/, 'Google Drive, folder ')]] : []),
   ]);
   // ---- panels --------------------------------------------------------------
   const nightNote = n.night ? (n.woken ? ' (night mode, woken)' : ' (night mode)') : '';

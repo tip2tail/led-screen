@@ -1,0 +1,495 @@
+#!/usr/bin/python3 -I
+"""Encrypted nightly backup of the Pi's display and Matter data, and its restore.
+
+  sudo led-backup setup            first time: make the key, sign in to Google, back up
+  sudo led-backup run              back up now (the led-backup timer does this every night)
+  sudo led-backup status           when it last worked, and where to
+  sudo led-backup list             the backups that can be restored
+  sudo led-backup restore          pick a backup, paste the key, put everything back
+  sudo led-backup restore --file F the same from a downloaded backup file (a fresh Pi)
+  sudo led-backup sign-in          sign in to Google again
+  sudo led-backup new-key          replace the key (older backups still need the old one)
+  sudo led-backup test             full round trip with a throwaway key; changes nothing
+
+Installed by deploy/install-backup.sh. Explained in docs/backup.md.
+
+The Pi only holds the public half of the key (recipient.txt), which can lock a
+backup but not open one. The private half is shown once, by setup or new-key, and
+is never written to disk or logged.
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import fcntl
+import getpass
+import hashlib
+import json
+import os
+import pwd
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+from pathlib import Path
+
+ROOT = os.environ.get("LED_BACKUP_ROOT", "")  # tests only: a pretend / to work in
+ETC = Path(ROOT + "/etc/led-backup")
+STATE = Path(ROOT + "/var/lib/led-backup")
+RUN = Path(ROOT + "/run/led-backup")          # memory, not the SD card: holds unlocked copies briefly
+RCLONE_CONF = ETC / "rclone.conf"
+RECIPIENT = ETC / "recipient.txt"
+CONFIG = ETC / "config.json"
+STATUS = STATE / "status.json"
+
+# "destination" is any rclone remote and folder, so moving off Google Drive is a new
+# remote in rclone.conf and a change here.
+DEFAULTS = {"destination": "gdrive:LED Display Pi backups", "keep": 30}
+
+# name in the backup, folder, user it belongs to, service using it, what to leave out
+SOURCES = [
+    ("led-display", "/var/lib/led-display", "leddisplay", "led-display", {"logs"}),
+    ("matter-server", "/var/lib/matter-server/data", "matter", "matter-server", set()),
+]
+NEVER = ("matter.lock", "matter.pid")  # belong to the running process, so meaningless in a copy
+NAME = re.compile(r"led-pi-\d{4}-\d\d-\d\d-\d{6}\.tar\.gz\.age")
+KEY = re.compile(r"AGE-SECRET-KEY-1[0-9A-Z]{58}")
+
+
+class Problem(Exception):
+    """Something to tell Mark in plain words."""
+
+
+# ---- small helpers ------------------------------------------------------------------
+def run(cmd: list, stdin: bytes | None = None) -> bytes:
+    try:
+        p = subprocess.run([str(c) for c in cmd], input=stdin, capture_output=True, timeout=1800)
+    except FileNotFoundError:
+        raise Problem(f"{cmd[0]} isn't installed: run deploy/install-backup.sh")
+    except subprocess.TimeoutExpired:
+        raise Problem(f"{cmd[0]} took more than 30 minutes")
+    if p.returncode:
+        raise Problem(explain(p.stderr.decode(errors="replace"), str(cmd[0])))
+    return p.stdout
+
+
+def explain(err: str, tool: str) -> str:
+    """One line for the Health page, with no tokens in it."""
+    if "invalid_grant" in err or "token expired" in err or "empty token" in err:
+        return "the Google sign-in has expired: run tools\\setup-backup.ps1 -SignIn on the Surface"
+    if "storageQuotaExceeded" in err:
+        return "Google Drive is full"
+    if re.search(r"no such host|network is unreachable|i/o timeout|connection refused|name resolution", err):
+        return "couldn't reach Google Drive"
+    if "no identity matched" in err:
+        return "that key doesn't open this backup"
+    lines = [ln for ln in err.strip().splitlines() if ln.strip()]
+    line = re.sub(r"[A-Za-z0-9_\-./+=]{40,}", "(hidden)", lines[-1]) if lines else "failed without saying why"
+    return f"{tool}: {line[:160]}"
+
+
+def rclone(*args) -> bytes:
+    return run(["rclone", "--config", RCLONE_CONF, "--retries", "3", *args])
+
+
+def config() -> dict:
+    try:
+        return DEFAULTS | json.loads(CONFIG.read_text())
+    except FileNotFoundError:
+        return dict(DEFAULTS)
+    except ValueError:
+        raise Problem(f"{CONFIG} isn't valid JSON")
+
+
+def write(path: Path, text: str, mode: int) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
+    with os.fdopen(fd, "w") as f:
+        os.fchmod(fd, mode)
+        f.write(text)
+        f.flush()
+        os.fsync(fd)
+    os.replace(tmp, path)
+
+
+def read_status() -> dict:
+    try:
+        return json.loads(STATUS.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def workdir() -> tempfile.TemporaryDirectory:
+    RUN.mkdir(parents=True, exist_ok=True)
+    os.chmod(RUN, 0o700)
+    return tempfile.TemporaryDirectory(dir=RUN)
+
+
+def sha256(path: Path) -> str:
+    with open(path, "rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def files_in(base: Path) -> dict[str, Path]:
+    return {str(p.relative_to(base)): p for p in sorted(base.rglob("*")) if p.is_file() and not p.is_symlink()}
+
+
+def size_text(n: int) -> str:
+    return f"{n / 1e6:.1f} MB" if n >= 1e6 else f"{max(1, n // 1000)} KB"
+
+
+def ask_yes(question: str) -> None:
+    if input(f"{question} Type yes: ").strip().lower() != "yes":
+        raise Problem("stopped, nothing was changed")
+
+
+# ---- making a backup ------------------------------------------------------------------
+def snapshot(src: Path, dst: Path, skip: set) -> None:
+    """Copy a live folder, again if anything changed meanwhile, so the services needn't stop."""
+    def look():
+        return {n: (p.stat().st_mtime_ns, p.stat().st_size, p.stat().st_ino)
+                for n, p in files_in(src).items() if n.split("/")[0] not in skip}
+
+    def ignore(folder, names):
+        return [n for n in names if (Path(folder) == src and n in skip) or n.endswith(".tmp") or n in NEVER]
+    for _ in range(8):
+        try:
+            before = look()
+            shutil.copytree(src, dst, ignore=ignore)
+            if look() == before:
+                return
+        except (FileNotFoundError, shutil.Error):
+            pass  # a file was replaced while copying
+        shutil.rmtree(dst, ignore_errors=True)
+        time.sleep(2)
+    raise Problem(f"{src} kept changing while it was being copied")
+
+
+def make_archive(work: Path, recipient: str) -> Path:
+    tree = work / "tree"
+    tree.mkdir()
+    for name, folder, _, _, skip in SOURCES:
+        src = Path(ROOT + folder)
+        if not files_in(src):
+            raise Problem(f"{src} is missing or empty, so it wasn't backed up")
+        snapshot(src, tree / name, skip)
+    # The Google sign-in and settings, so a rebuilt Pi carries on backing up by itself.
+    setup = tree / "led-backup"
+    setup.mkdir()
+    for p in (RCLONE_CONF, RECIPIENT, CONFIG):
+        if p.exists():
+            shutil.copy2(p, setup / p.name)
+    now = dt.datetime.now()
+    manifest = {"format": 1, "made": now.isoformat(timespec="seconds"), "host": os.uname().nodename,
+                "files": {n: sha256(p) for n, p in files_in(tree).items()}}
+    write(tree / "manifest.json", json.dumps(manifest, indent=1), 0o600)
+    plain = work / "backup.tar.gz"
+    with tarfile.open(plain, "w:gz") as t:
+        for p in sorted(tree.iterdir()):
+            t.add(p, arcname=p.name)
+    out = work / f"led-pi-{now:%Y-%m-%d-%H%M%S}.tar.gz.age"
+    run(["age", "--encrypt", "--recipient", recipient, "--output", out, plain])
+    plain.unlink()
+    shutil.rmtree(tree)
+    return out
+
+
+def remote_list(dest: str) -> list[dict]:
+    """The backups at dest, newest first."""
+    try:
+        items = json.loads(rclone("lsjson", "--files-only", dest) or b"[]")
+    except Problem as e:
+        if "directory not found" in str(e):
+            return []
+        raise
+    return sorted((i for i in items if NAME.fullmatch(i["Name"])), key=lambda i: i["Name"], reverse=True)
+
+
+def upload(f: Path, dest: str, keep: int) -> int:
+    rclone("copyto", f, f"{dest}/{f.name}")  # rclone compares checksums after the upload
+    have = remote_list(dest)
+    if not any(i["Name"] == f.name and i["Size"] == f.stat().st_size for i in have):
+        raise Problem("the backup wasn't there after uploading")
+    for old in have[max(1, keep):]:
+        rclone("deletefile", f"{dest}/{old['Name']}")
+    return min(len(have), max(1, keep))
+
+
+def cmd_run(_=None) -> None:
+    if not RECIPIENT.exists() or not RCLONE_CONF.exists():
+        raise Problem("not set up yet: run tools\\setup-backup.ps1 on the Surface")
+    st = read_status() | {"tried": time.time()}
+    try:
+        cfg = config()
+        with workdir() as w:
+            f = make_archive(Path(w), RECIPIENT.read_text().strip())
+            count = upload(f, cfg["destination"], int(cfg["keep"]))
+            st |= {"ok": True, "error": "", "last_ok": time.time(), "name": f.name, "size": f.stat().st_size,
+                   "count": count, "destination": cfg["destination"]}
+    except Exception as e:
+        st |= {"ok": False, "error": str(e) if isinstance(e, Problem) else f"unexpected: {type(e).__name__}"}
+        raise
+    finally:
+        write(STATUS, json.dumps(st), 0o644)
+    print(f"Backed up: {st['name']} ({size_text(st['size'])}), {st['count']} kept in {st['destination']}")
+
+
+# ---- key and sign-in ---------------------------------------------------------------------
+def make_key() -> tuple[str, str]:
+    m = KEY.search(run(["age-keygen"]).decode())
+    if not m:
+        raise Problem("age-keygen gave no key")
+    return m.group(), run(["age-keygen", "-y"], m.group().encode()).decode().strip()
+
+
+def cmd_new_key(_=None) -> None:
+    if not sys.stdout.isatty():
+        raise Problem("run this in a terminal, so the key can't end up in a log")
+    if RECIPIENT.exists():
+        print("There is already a key. Backups made with it will still need it, so keep it.")
+        ask_yes("Make a new key for backups from now on?")
+    key, recipient = make_key()
+    print("\nThis key opens your backups. It's shown once and isn't kept on the Pi.\n"
+          "Save it in Proton Pass now:\n\n    " + key + "\n")
+    while getpass.getpass("Then paste it back from Proton Pass (it won't show) and press Enter: ").strip() != key:
+        print("That isn't the same key. Copy it from Proton Pass and try again.")
+    print("\033[2J\033[3J\033[H", end="")
+    write(RECIPIENT, recipient + "\n", 0o600)
+    print("Key saved. The screen has been cleared.")
+
+
+def cmd_sign_in(_=None) -> None:
+    if not sys.stdin.isatty():
+        raise Problem("run this in a terminal")
+    text = RCLONE_CONF.read_text() if RCLONE_CONF.exists() else ""
+    old = {k: v for k, v in re.findall(r"^(client_id|client_secret) = (\S+)$", text, re.M)}
+    if len(old) == 2 and input("Use the same Google client ID as before? [Y/n] ").strip().lower() in ("", "y", "yes"):
+        cid, secret = old["client_id"], old["client_secret"]
+    else:
+        cid = input("Paste the Google client ID: ").strip()
+        if not re.fullmatch(r"[\w.-]+\.apps\.googleusercontent\.com", cid):
+            raise Problem("that doesn't look like a client ID (it ends in .apps.googleusercontent.com)")
+        secret = getpass.getpass("Paste the client secret (it won't show): ").strip()
+        if not re.fullmatch(r"[\w-]{10,}", secret):
+            raise Problem("that doesn't look like a client secret")
+    # drive.file: rclone can only see files it made itself, nothing else in the Drive
+    new = RCLONE_CONF.with_name("rclone.new")
+    write(new, f"[gdrive]\ntype = drive\nclient_id = {cid}\nclient_secret = {secret}\nscope = drive.file\n", 0o600)
+    print("\nOpen the 127.0.0.1 link below in a browser on this computer, and choose Allow.\n", flush=True)
+    try:
+        r = subprocess.run(["rclone", "--config", str(new), "config", "reconnect", "gdrive:", "--auto-confirm"])
+        if r.returncode or "\ntoken = " not in new.read_text():
+            raise Problem("the Google sign-in didn't finish")
+        run(["rclone", "--config", new, "lsjson", "gdrive:"])
+        os.replace(new, RCLONE_CONF)
+    finally:
+        new.unlink(missing_ok=True)
+    print("Signed in to Google Drive.")
+
+
+def cmd_setup(_=None) -> None:
+    if not RECIPIENT.exists():
+        cmd_new_key()
+    if not RCLONE_CONF.exists():
+        cmd_sign_in()
+    print("Making the first backup...", flush=True)
+    cmd_run()
+    systemctl("enable", "--now", "led-backup.timer")
+    print("Done. It now runs by itself every night; the admin's Health tab shows how it's doing.")
+
+
+# ---- restoring ----------------------------------------------------------------------------
+def systemctl(*args, check: bool = True) -> bool:
+    ok = subprocess.run(["systemctl", *args], capture_output=True).returncode == 0
+    if check and not ok:
+        raise Problem("systemctl " + " ".join(args) + " failed")
+    return ok
+
+
+def unpack(f: Path, key: str, work: Path) -> dict:
+    """Open and check a backup in memory. Returns its manifest; the files are in work/tree."""
+    plain = work / "backup.tar.gz"
+    run(["age", "--decrypt", "--identity", "-", "--output", plain, f], key.encode() + b"\n")
+    tree = work / "tree"
+    with tarfile.open(plain) as t:
+        t.extractall(tree, filter="data")
+    plain.unlink()
+    manifest = json.loads((tree / "manifest.json").read_text())
+    if manifest.get("format") != 1:
+        raise Problem("this backup was made by a newer version: update the Pi first")
+    found = files_in(tree)
+    found.pop("manifest.json")
+    if manifest["files"] != {n: sha256(p) for n, p in found.items()}:
+        raise Problem("the backup is damaged: its files don't match their checksums")
+    return manifest
+
+
+def put_back(tree: Path) -> list[Path]:
+    """Swap the folders in. What was there before is renamed, not deleted."""
+    stamp, kept = dt.datetime.now().strftime("%Y%m%d-%H%M%S"), []
+    todo = []
+    for name, folder, user, service, skip in SOURCES:
+        if not (tree / name).is_dir():
+            raise Problem(f"this backup has no {name} folder")
+        try:
+            todo.append((name, Path(ROOT + folder), pwd.getpwnam(user), service, skip))
+        except KeyError:
+            raise Problem(f"{service} isn't installed on this Pi: run tools\\restore-pi.ps1 on the Surface")
+    staged = []
+    for name, dst, user, _, _ in todo:  # copy to the card first, so the swap itself is quick
+        new = dst.with_name(dst.name + ".restoring")
+        shutil.rmtree(new, ignore_errors=True)
+        shutil.copytree(tree / name, new)
+        for p in [new, *new.rglob("*")]:
+            os.chown(p, user.pw_uid, user.pw_gid)
+        staged.append(new)
+    for _, _, _, service, _ in reversed(todo):
+        systemctl("stop", service, check=False)
+    try:
+        for (_, dst, _, _, skip), new in zip(todo, staged):
+            if dst.exists():
+                old = dst.with_name(f"{dst.name}.before-restore-{stamp}")
+                shutil.copystat(dst, new)
+                dst.rename(old)
+                kept.append(old)
+                for s in skip:
+                    if (old / s).exists():
+                        shutil.copytree(old / s, new / s)
+                        for p in [new / s, *(new / s).rglob("*")]:
+                            shutil.chown(p, new.stat().st_uid, new.stat().st_gid)
+            new.rename(dst)
+    finally:
+        for _, _, _, service, _ in todo:
+            systemctl("start", service, check=False)
+    return kept
+
+
+def cmd_restore(a) -> None:
+    with workdir() as w:
+        work = Path(w)
+        if a.file:
+            f = Path(a.file)
+            if not f.is_file():
+                raise Problem(f"there's no file {f}")
+        else:
+            if not RCLONE_CONF.exists():
+                raise Problem("not signed in to Google Drive: download a backup in your browser and use --file")
+            dest = config()["destination"]
+            have = remote_list(dest)
+            if not have:
+                raise Problem(f"no backups found in {dest}")
+            show(have)
+            pick = input("Which one? [1, the newest] ").strip() or "1"
+            if not pick.isdigit() or not 1 <= int(pick) <= len(have):
+                raise Problem("that isn't one of the numbers")
+            f = work / have[int(pick) - 1]["Name"]
+            print("Downloading...", flush=True)
+            rclone("copyto", f"{dest}/{f.name}", f)
+        key = (Path(a.key_file).read_text() if a.key_file else
+               getpass.getpass("Paste the backup key from Proton Pass (it won't show): "))
+        m = KEY.search(key.upper())
+        if not m:
+            raise Problem("that isn't a backup key (it starts AGE-SECRET-KEY-1)")
+        man = unpack(f, m.group(), work)
+        print(f"Backup opened and checked: made {man['made'].replace('T', ' at ')}, {len(man['files'])} files.")
+        if not a.yes:
+            print("This replaces the display's settings and keys, and the Matter pairings, with the ones in it.")
+            ask_yes("The display and Matter stop for under a minute. Carry on?")
+        kept = put_back(work / "tree")
+        # Keep this Pi's own backup setup if it has one: the one in an old backup may be out of date.
+        if not RCLONE_CONF.exists() or not RECIPIENT.exists():
+            for p in (work / "tree" / "led-backup").iterdir():
+                write(ETC / p.name, p.read_text(), 0o600)
+            if RCLONE_CONF.exists() and RECIPIENT.exists():
+                systemctl("enable", "--now", "led-backup.timer")
+                print("Nightly backups are switched back on.")
+    time.sleep(0 if ROOT else 8)
+    down = [s for *_, s, _ in SOURCES if not systemctl("is-active", "--quiet", s, check=False)]
+    for p in kept:
+        print(f"What was there before is in {p} (delete it once you're happy)")
+    if down:
+        raise Problem("restored, but not running: " + ", ".join(down) + ". See: journalctl -u " + down[0])
+    print("Restored, and both services are running.")
+
+
+def show(have: list[dict]) -> None:
+    for i, b in enumerate(have, 1):
+        when = dt.datetime.strptime(b["Name"][7:24], "%Y-%m-%d-%H%M%S")
+        print(f"  {i:2}. {when:%a %d %b %Y, %H:%M}  {size_text(b['Size'])}")
+
+
+def cmd_list(_) -> None:
+    if not RCLONE_CONF.exists():
+        raise Problem("not set up yet: run tools\\setup-backup.ps1 on the Surface")
+    show(remote_list(config()["destination"]))
+
+
+def cmd_status(_) -> None:
+    st = read_status()
+    if not st:
+        raise Problem("no backup has run yet")
+    when = lambda t: dt.datetime.fromtimestamp(t).strftime("%a %d %b %Y, %H:%M") if t else "never"
+    print(f"Last good backup: {when(st.get('last_ok'))}")
+    if not st["ok"]:
+        print(f"Last try failed:  {when(st['tried'])}: {st['error']}")
+
+
+def cmd_test(_) -> None:
+    """Back up the real data with a throwaway key to a folder in memory, then open and check it."""
+    key, recipient = make_key()
+    with workdir() as w:
+        work, dest = Path(w), Path(w) / "dest"
+        f = make_archive(work, recipient)
+        upload(f, str(dest), 3)
+        got = remote_list(str(dest))[0]["Name"]
+        man = unpack(dest / got, key, work)
+        for name, *_ in SOURCES:
+            n = sum(x.startswith(name + "/") for x in man["files"])
+            print(f"  {name}: {n} files, all match")
+        wrong, _ = make_key()
+        try:
+            run(["age", "--decrypt", "--identity", "-", "--output", work / "x", f], wrong.encode())
+        except Problem as e:
+            print(f"  wrong key: refused ({e})")
+        else:
+            raise Problem("a wrong key opened the backup")
+        print(f"Test passed ({size_text(f.stat().st_size)} encrypted). Nothing was changed or uploaded.")
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(prog="led-backup", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    for name, fn in [("setup", cmd_setup), ("run", cmd_run), ("status", cmd_status), ("list", cmd_list),
+                     ("restore", cmd_restore), ("sign-in", cmd_sign_in), ("new-key", cmd_new_key), ("test", cmd_test)]:
+        p = sub.add_parser(name)
+        p.set_defaults(fn=fn)
+        if name == "restore":
+            p.add_argument("--file", help="a downloaded .tar.gz.age backup")
+            p.add_argument("--key-file", help="read the key from a file instead of asking")
+            p.add_argument("--yes", action="store_true", help="don't ask before replacing the data")
+    a = ap.parse_args()
+    if os.geteuid() != 0:
+        sys.exit("Run it with sudo.")
+    os.umask(0o077)
+    try:
+        lock = None
+        if a.cmd not in ("status", "list"):
+            RUN.mkdir(parents=True, exist_ok=True)
+            lock = open(RUN / "lock", "w")
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise Problem("a backup or restore is already running")
+        a.fn(a)
+    except Problem as e:
+        sys.exit(f"Problem: {e}")
+    except (KeyboardInterrupt, EOFError):
+        sys.exit("\nStopped.")
+
+
+if __name__ == "__main__":
+    main()

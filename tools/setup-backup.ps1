@@ -1,0 +1,10 @@
+# Set up the Pi's nightly backup to Google Drive, once. See docs/backup.md.
+#   .\tools\setup-backup.ps1            key, Google sign-in, first backup
+#   .\tools\setup-backup.ps1 -SignIn    sign in to Google again
+# The key is shown in this window once: save it in Proton Pass. Google's sign-in page
+# opens on this computer and answers the Pi through the ssh connection (port 53682).
+param([switch]$SignIn)
+$ErrorActionPreference = 'Stop'
+$cmd = if ($SignIn) { 'sign-in && sudo led-backup run' } else { 'setup' }
+ssh -t -o ExitOnForwardFailure=yes -L 127.0.0.1:53682:127.0.0.1:53682 pihole "sudo led-backup $cmd"
+if ($LASTEXITCODE) { throw 'Not finished: see the message above. It is safe to run this again.' }

@@ -95,6 +95,8 @@ doesn't matter.
   colour bars and a moving line. The board can't see its LEDs, so "lit" needs the
   power monitor or eyes.
 - **Power** (INA226 fitted): volts, amps, watts of the 5 V feed.
+- **Backup**: whether last night's backup worked, when, and how many are kept
+  ([backup.md](backup.md)). A failed or late one also shows as a red chip on every tab.
 - **Presence sensor**: not fitted / OUT pin only / connected / not answering,
   its firmware, moving or still, distance (with a 0 to 6 m bar), when it last
   saw someone, and whether it wakes night mode.
@@ -230,8 +232,8 @@ The Pi is a second Matter controller next to Google Home, through the **matter.j
 - The display server talks to it over a small built-in WebSocket client (`pi/ledserver/matter.py`), listens for attribute changes, and shows two rotation screens: **INDOORS** (temperature and humidity from sensors) and **HOME** (lights and sockets that are on, with power when the socket measures it, and anything offline).
 - Thread devices (like IKEA TIMMERFLOTTE) are reached through Google's Thread border router: the Pi already receives its route advertisements (a `fd13:…::/64` route via the Nest hub), NetworkManager 1.52 accepts them.
 - **Pairing:** in Google Home, open the device > Settings > Linked Matter apps & services > Link apps & services > Use pairing code; type the code into the Smart home card and press Pair. The code is never logged. Names on the display can be changed in the card (stored in `matter-names.json`). Remove takes it off the display's controller only.
-- Service commands: `sudo systemctl status matter-server`, `sudo journalctl -u matter-server -f`.
-- Unverified until the first device is paired: commissioning over Thread from this Pi, and the IKEA sensor's attribute layout.
+- Versions, installing, updating and service commands: [matter.md](matter.md). Pairings are [backed up nightly](backup.md).
+- Pairing over Thread from this Pi works: an IKEA TIMMERFLOTTE sensor was paired on 23 December 2026 and reads temperature and humidity.
 
 ### EV charging from Smart Life (Tuya) devices
 

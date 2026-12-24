@@ -21,3 +21,4 @@ systemctl enable led-display >/dev/null 2>&1
 systemctl restart led-display
 sleep 2
 systemctl is-active led-display
+sh deploy/install-backup.sh

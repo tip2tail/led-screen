@@ -4,8 +4,8 @@
  data sources              Raspberry Pi 3 (also runs Pi-hole)          ESP32-S3                 2 x HUB75 panels
  OpenF1 / Jolpica  ──┐     ┌──────────────────────────────────┐        ┌───────────────────┐    ┌──────────────────┐
  adsb.fi (planes)  ──┼───▶ │ data server (Python)             │  HTTP  │ firmware          │    │ 256 x 64 dots    │
- Realtime Trains   ──┘     │ fetch, decide what matters,      │ ◀───── │ polls every 3 s,  │───▶│ 640 x 160 mm     │
-                           │ serve GET /screen (one JSON obj) │  JSON  │ draws with        │    │                  │
+ Realtime Trains   ──┤     │ fetch, decide what matters,      │ ◀───── │ polls every 3 s,  │───▶│ 640 x 160 mm     │
+ Tuya (Smart Life) ──┘     │ serve GET /screen (one JSON obj) │  JSON  │ draws with        │    │                  │
                            └──────────────────────────────────┘        │ lib/LedScreens    │    └──────────────────┘
                                                                        └───────────────────┘
 ```
@@ -15,6 +15,11 @@
   as one JSON object. The same server hosts the password-protected admin page
   with a live viewer, custom messages, settings, health and firmware updates.
   See [pi-server.md](pi-server.md) and [admin.md](admin.md).
+- **Smart home.** Matter devices come through a separate program on the Pi, the
+  matter.js server, which only the Pi itself can reach ([matter.md](matter.md)). Smart
+  Life devices come through Tuya's cloud, read by the display server itself.
+- **Backup.** Settings, keys and Matter pairings go to Google Drive every night,
+  encrypted on the Pi first ([backup.md](backup.md)).
 - **The ESP32 is a dumb display.** It joins Wi-Fi, polls the feed URL every
   3 seconds (with its device token and health), and redraws at about 30 fps (scrolling text needs the frame rate).
   It only resets scrolling when the JSON body actually changes. It keeps its
@@ -36,10 +41,10 @@ src/main.cpp     ESP32-S3 firmware: Wi-Fi, poll feed, PanelCanvas over the DMA l
 include/         secrets.example.h (copy to secrets.h, which git ignores)
 emulator/        wasm_main.cpp, shell.html, build.py -> dist/index.html (self-contained)
 pi/ledserver/    the Pi server: feed, admin API + page, modules, scheduler (stdlib only)
-pi/deploy/       systemd unit, install.sh, led-display admin command
+pi/deploy/       systemd units, installers (display, Matter, backup), led-display and led-backup commands
 pi/mock_feed.py  sample-screen server for the emulator (no auth)
 samples/         one example feed JSON per screen
-tools/           deploy-pi.ps1, deploy-firmware.ps1, extract_wasm.py, preview.mjs
+tools/           deploy-pi.ps1, deploy-firmware.ps1, setup-backup.ps1, restore-pi.ps1, extract_wasm.py, preview.mjs
 ```
 
 ## Screens

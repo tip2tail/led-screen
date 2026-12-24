@@ -63,6 +63,8 @@ ASCII shows as `?`. The Pi should send plain ASCII.
 - [docs/emulator.md](docs/emulator.md): browser emulator and how to rebuild it
 - [docs/pi-server.md](docs/pi-server.md): the Pi server: install, commands, screen priorities, modules, data sources
 - [docs/admin.md](docs/admin.md): the admin page and live viewer
+- [docs/backup.md](docs/backup.md): the nightly encrypted backup to Google Drive, and restoring
+- [docs/matter.md](docs/matter.md): the Matter server: install, update, where its data is
 - [docs/backlog.md](docs/backlog.md): queued work and ideas
 - [docs/remote-access.md](docs/remote-access.md): security model and options for reaching it from outside
 - [docs/cloudflare-tunnel.md](docs/cloudflare-tunnel.md): the plan for screen.markyoung.my, step by step

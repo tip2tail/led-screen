@@ -1,0 +1,27 @@
+[Unit]
+Description=Encrypted backup of the display and Matter data (docs/backup.md)
+After=network-online.target
+Wants=network-online.target
+# Three more tries, half an hour apart, if the network or Google is down
+StartLimitIntervalSec=6h
+StartLimitBurst=4
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/led-backup run
+Restart=on-failure
+RestartSec=30min
+Nice=10
+IOSchedulingClass=idle
+MemoryMax=200M
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+# unlocked copies live in /run (memory) while it works, and are removed afterwards
+RuntimeDirectory=led-backup
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+# rclone renews its Google sign-in in /etc/led-backup/rclone.conf
+ReadWritePaths=/etc/led-backup /var/lib/led-backup
+Environment=RCLONE_CACHE_DIR=/run/led-backup/cache

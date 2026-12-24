@@ -1,0 +1,10 @@
+[Unit]
+Description=Nightly backup of the display and Matter data
+
+[Timer]
+# clear of Pi-hole's gravity update (Sundays 03:32) and the apt timers
+OnCalendar=*-*-* 02:30
+Persistent=true
+
+[Install]
+WantedBy=timers.target

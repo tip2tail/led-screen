@@ -51,6 +51,8 @@ Source of truth for the hardware and the plan: the build plan doc
   The firmware only obeys `device.brightness` and reports presence.
 - The live viewer runs `screens.wasm`, built from `lib/LedScreens`: after
   changing drawing code, rebuild or re-extract it (docs/admin.md) and redeploy.
+- The backup key (`AGE-SECRET-KEY-1...`) is in Mark's Proton Pass only. Never put it on
+  the Pi, in the repo, in a log or in chat. This repo is public.
 
 ## Known firmware constraints
 
@@ -82,6 +84,8 @@ See [docs/firmware.md](docs/firmware.md) before changing `setup()` or `platformi
 - [docs/emulator.md](docs/emulator.md): browser emulator and how to rebuild it
 - [docs/pi-server.md](docs/pi-server.md): the Pi server: install, commands, screen priorities, modules, data sources
 - [docs/admin.md](docs/admin.md): the admin page and live viewer
+- [docs/backup.md](docs/backup.md): the nightly encrypted backup to Google Drive, and restoring
+- [docs/matter.md](docs/matter.md): the Matter server: install, update, where its data is
 - [docs/backlog.md](docs/backlog.md): queued work and ideas
 - [docs/remote-access.md](docs/remote-access.md): security model and options for reaching it from outside
 - [docs/cloudflare-tunnel.md](docs/cloudflare-tunnel.md): the plan for screen.markyoung.my, step by step

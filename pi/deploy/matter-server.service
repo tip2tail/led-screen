@@ -1,0 +1,17 @@
+[Unit]
+Description=Matter controller (matter.js server) for the LED display
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=matter
+WorkingDirectory=/opt/matter-server
+Environment=PATH=/opt/node/bin:/usr/bin:/bin
+Environment=NODE_OPTIONS=--max-old-space-size=256
+ExecStart=/opt/matter-server/node_modules/.bin/matter-server --storage-path /var/lib/matter-server/data --listen-address 127.0.0.1 --primary-interface eth0 --disable-dashboard --disable-ota --log-level notice
+Restart=on-failure
+RestartSec=10
+Nice=5
+
+[Install]
+WantedBy=multi-user.target

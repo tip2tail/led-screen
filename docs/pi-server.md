@@ -23,7 +23,7 @@ locked-down systemd service capped at 150 MB of RAM and half a CPU.
 | Memory | 906 MiB, about 590 MiB available with Pi-hole running |
 | Disk | 29 GB card, 25 GB free |
 | Updated | 20 Dec 2026: all OS packages (kernel 6.18.65), Pi-hole Core 6.7, Web 6.6.2, FTL 6.9.1 |
-| Ports | 53 and 80: Pi-hole. 8000: this server. |
+| Ports | 53 and 80: Pi-hole. 8000: this server. 5580, from the Pi itself only: the Matter server. |
 
 ## Install layout
 
@@ -33,6 +33,8 @@ locked-down systemd service capped at 150 MB of RAM and half a CPU.
 | `/var/lib/led-display/` | data: `settings.json`, `auth.json` (password hash, device token, mode 600), `state.json` (messages), `firmware/` |
 | `/etc/systemd/system/led-display.service` | runs as user `leddisplay`; source in `pi/deploy/` |
 | `/usr/local/bin/led-display` | admin commands, below |
+| `/var/lib/matter-server/data` | the Matter server's certificates and pairings ([matter.md](matter.md)) |
+| `/etc/led-backup/`, `/var/lib/led-backup/` | the nightly backup's settings and last result ([backup.md](backup.md)) |
 
 Deploy or update from the Surface: `.\tools\deploy-pi.ps1` (copies, installs,
 restarts; keeps the data directory).
@@ -45,6 +47,7 @@ sudo led-display device-token       # the token for include/secrets.h
 sudo led-display new-device-token   # replace it, then update secrets.h and reflash
 sudo led-display offer-firmware VERSION FILE
 sudo led-display set-access TEAM_DOMAIN AUD   # Cloudflare Access sign-in through the tunnel
+sudo led-backup status              # the nightly backup; also run, list, restore, test
 systemctl status led-display
 journalctl -u led-display -f
 ```
@@ -81,6 +84,8 @@ Then night mode sets the brightness (sent as `device.brightness`):
 | weather | Open-Meteo, free, no key | 15 min | current temperature and conditions, today and tomorrow |
 | f1 | OpenF1 `/v1/sessions` and `/v1/meetings`, free for schedules | 6 h | countdown in the rotation; alert before a session; "LIVE" during one |
 | planes | adsb.fi open data `/api/v3/lat/../lon/../dist/..` (1 request a second max) | 10 s | planes within `radius_km` and below `max_alt_ft`: callsign, type, height, climbing or descending, distance and direction, track arrow |
+| matter | the Matter server on this Pi ([matter.md](matter.md)) | as it changes | INDOORS (temperature, humidity), HOME (what's on), EV charging |
+| tuya | Tuya's cloud API, for Smart Life devices ([admin.md](admin.md#ev-charging-from-smart-life-tuya-devices)) | 5 min, 1 min while charging | feeds the EV screen and the Devices tab |
 | trains | Realtime Trains | | **not written**: needs an API token from api-portal.rtt.io to build and test against |
 | bins | settings | | "BIN DAY TOMORROW" from `remind_from` the evening before, and "today" until 10:00 |
 
