@@ -58,6 +58,10 @@ What was there before a restore is renamed, not deleted:
 services, swap the names back, and start them. Delete the old copies once happy.
 A device paired after the backup was made has to be paired again.
 
+**Tested so far** (25 December 2026): on the Pi, a backup of the real data was made,
+opened again and every file matched. Swapping the folders and restarting has only been
+tested on made-up data, not yet on the live Pi, and `-Fresh` not on a new SD card.
+
 ## When it goes wrong
 
 The admin's **Health** tab has a Backup card, and a red "Backup failed" or "Backup
