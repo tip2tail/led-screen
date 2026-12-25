@@ -5,6 +5,7 @@
 #                                       restores the newest backup in your Downloads folder
 #   .\tools\restore-pi.ps1 -Fresh -File C:\path\led-pi-....tar.gz.age
 # It asks for the backup key (in Proton Pass).
+[CmdletBinding()]  # so a mistyped or unknown switch is an error, not ignored
 param([switch]$Fresh, [switch]$Check, [string]$File)
 $ErrorActionPreference = 'Stop'
 if ($Check) {

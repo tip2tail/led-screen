@@ -2,6 +2,7 @@
 # Needs the "pihole" entry in ~/.ssh/config (key login, passwordless sudo).
 #   .\tools\deploy-pi.ps1
 #   .\tools\deploy-pi.ps1 -WithMatter   also install or update Node and the Matter server
+[CmdletBinding()]  # so a mistyped or unknown switch is an error, not ignored
 param([switch]$WithMatter)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent

@@ -3,6 +3,7 @@
 #   .\tools\setup-backup.ps1 -SignIn    sign in to Google again
 # The key is shown in this window once: save it in Proton Pass. Google's sign-in page
 # opens on this computer and answers the Pi through the ssh connection (port 53682).
+[CmdletBinding()]  # so a mistyped or unknown switch is an error, not ignored
 param([switch]$SignIn)
 $ErrorActionPreference = 'Stop'
 $cmd = if ($SignIn) { 'sign-in && sudo led-backup run' } else { 'setup' }
