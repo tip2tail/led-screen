@@ -1,11 +1,17 @@
 # Put the display's settings and keys and the Matter pairings back on the Pi. See docs/backup.md.
 #   .\tools\restore-pi.ps1              pick a backup from Google Drive
+#   .\tools\restore-pi.ps1 -Check       only check that your key opens a backup; changes nothing
 #   .\tools\restore-pi.ps1 -Fresh       after a new SD card: installs everything first, then
 #                                       restores the newest backup in your Downloads folder
 #   .\tools\restore-pi.ps1 -Fresh -File C:\path\led-pi-....tar.gz.age
 # It asks for the backup key (in Proton Pass).
-param([switch]$Fresh, [string]$File)
+param([switch]$Fresh, [switch]$Check, [string]$File)
 $ErrorActionPreference = 'Stop'
+if ($Check) {
+    ssh -t pihole 'sudo led-backup restore --check'
+    if ($LASTEXITCODE) { throw 'Not checked: see the message above.' }
+    return
+}
 if (-not $Fresh -and -not $File) {
     ssh -t pihole 'sudo led-backup restore'
     if ($LASTEXITCODE) { throw 'Not restored: see the message above.' }

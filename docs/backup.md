@@ -34,6 +34,9 @@ backup made, not the rest of the Drive.
 It lists the backups, asks which one (Enter for the newest), asks for the key, checks
 every file, and puts everything back. On the Pi itself: `sudo led-backup restore`.
 
+To check now and then that the key in Proton Pass opens a backup, without changing
+anything: `.\tools\restore-pi.ps1 -Check`.
+
 **The SD card died.**
 
 1. With Raspberry Pi Imager, write **Raspberry Pi OS Lite (64-bit)** to a new card.
@@ -111,9 +114,10 @@ and needs no card. Google moves these menus about; checked December 2026.
 6. [Clients](https://console.cloud.google.com/auth/clients): **Create client**, type
    **Desktop app**, **Create**. Keep the window open: the secret is shown once.
 7. On the Surface, in `C:\Repos\led-display`: `.\tools\setup-backup.ps1`. It shows the
-   key to save in Proton Pass, asks for the client ID and secret, opens the way for
-   Google's sign-in (copy the `127.0.0.1` link into the browser), and makes the first
-   backup.
+   key to save in Proton Pass (copy it by selecting it and right-clicking), asks for the
+   client ID and secret, gives one link to open in the browser for Google's sign-in, and
+   makes the first backup. It's safe to run again: a key that was pasted back is kept.
+8. `.\tools\restore-pi.ps1 -Check` proves the saved key opens what's in Google Drive.
 
 No Google verification is needed: the only permission asked for is `drive.file`
 (files this app made).

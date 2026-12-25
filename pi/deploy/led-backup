@@ -6,6 +6,7 @@
   sudo led-backup status           when it last worked, and where to
   sudo led-backup list             the backups that can be restored
   sudo led-backup restore          pick a backup, paste the key, put everything back
+  sudo led-backup restore --check  only check that your key opens a backup; changes nothing
   sudo led-backup restore --file F the same from a downloaded backup file (a fresh Pi)
   sudo led-backup sign-in          sign in to Google again
   sudo led-backup new-key          replace the key (older backups still need the old one)
@@ -20,20 +21,28 @@ is never written to disk or logged.
 from __future__ import annotations
 
 import argparse
+import base64
+import contextlib
 import datetime as dt
 import fcntl
 import getpass
 import hashlib
+import http.server
 import json
 import os
 import pwd
 import re
+import secrets
 import shutil
+import signal
 import subprocess
 import sys
 import tarfile
 import tempfile
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 from pathlib import Path
 
 ROOT = os.environ.get("LED_BACKUP_ROOT", "")  # tests only: a pretend / to work in
@@ -56,6 +65,10 @@ SOURCES = [
 ]
 NEVER = ("matter.lock", "matter.pid")  # belong to the running process, so meaningless in a copy
 NAME = re.compile(r"led-pi-\d{4}-\d\d-\d\d-\d{6}\.tar\.gz\.age")
+AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
+TOKEN_URL = "https://oauth2.googleapis.com/token"
+SCOPE = "https://www.googleapis.com/auth/drive.file"  # only files this app made, nothing else in the Drive
+SIGN_IN = "http://127.0.0.1:53682/"  # setup-backup.ps1 forwards this port from the Surface to the Pi
 KEY = re.compile(r"AGE-SECRET-KEY-1[0-9A-Z]{58}")
 
 
@@ -254,12 +267,123 @@ def cmd_new_key(_=None) -> None:
         ask_yes("Make a new key for backups from now on?")
     key, recipient = make_key()
     print("\nThis key opens your backups. It's shown once and isn't kept on the Pi.\n"
-          "Save it in Proton Pass now:\n\n    " + key + "\n")
-    while getpass.getpass("Then paste it back from Proton Pass (it won't show) and press Enter: ").strip() != key:
-        print("That isn't the same key. Copy it from Proton Pass and try again.")
+          "Save it in Proton Pass now:\n\n    " + key + "\n\n"
+          "To copy it, select it with the mouse and right-click. Ctrl+C is switched off here.\n")
+    with no_ctrl_c():
+        while True:
+            got = getpass.getpass("Then paste it back from Proton Pass (it won't show) and press Enter, or type stop: ").strip()
+            if got == key:
+                break
+            if got.lower() == "stop":
+                raise Problem("stopped. That key wasn't saved, so delete it from Proton Pass if you put it there")
+            print("That isn't the same key. Copy it from Proton Pass and try again.")
     print("\033[2J\033[3J\033[H", end="")
     write(RECIPIENT, recipient + "\n", 0o600)
     print("Key saved. The screen has been cleared.")
+
+
+@contextlib.contextmanager
+def no_ctrl_c():
+    """Ctrl+C is also "copy" on Windows, so it mustn't end this while the key is on screen."""
+    old = signal.signal(signal.SIGINT, signal.SIG_IGN)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGINT, old)
+
+
+def google_code(cid: str, state: str, challenge: str) -> str:
+    """Wait for Google to send the browser back to us with a code.
+
+    Opening the plain address starts the sign-in, so there's one simple link to follow.
+    """
+    start = AUTH_URL + "?" + urllib.parse.urlencode({
+        "client_id": cid, "redirect_uri": SIGN_IN, "response_type": "code", "scope": SCOPE, "state": state,
+        "code_challenge": challenge, "code_challenge_method": "S256", "access_type": "offline", "prompt": "consent"})
+    result: dict = {}
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def do_GET(self):
+            url = urllib.parse.urlsplit(self.path)
+            q = {k: v[0] for k, v in urllib.parse.parse_qs(url.query).items()}
+            if url.path != "/":
+                return self.reply(404, "Not found")
+            if q.get("state") != state:  # the plain address, or a left-over tab: begin (again)
+                self.send_response(302)
+                self.send_header("Location", start)
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                return
+            result.update(q)
+            ok = "code" in q
+            self.reply(200, "Google has answered. You can close this tab and go back to the PowerShell window." if ok
+                       else "Google didn't allow it. Go back to the PowerShell window.")
+
+        def reply(self, status, text):
+            body = f"<!doctype html><meta charset=utf-8><title>LED display backup</title><p>{text}</p>".encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    try:
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 53682), Handler)  # browsers open spare connections
+        srv.daemon_threads = True
+    except OSError:
+        raise Problem("another sign-in is still open on the Pi: close it and try again")
+    srv.timeout = 1
+    until = time.time() + 600
+    with srv:
+        while not result:
+            if time.time() > until:
+                raise Problem("nothing came back from Google within 10 minutes")
+            srv.handle_request()
+    if "code" not in result:
+        raise Problem("Google said: " + re.sub(r"[^\w ]", "", result.get("error", "no reason given")).replace("_", " "))
+    return result["code"]
+
+
+def google_token(cid: str, secret: str, code: str, verifier: str) -> dict:
+    """Swap the code for a sign-in that lasts, in the form rclone keeps it."""
+    form = urllib.parse.urlencode({"client_id": cid, "client_secret": secret, "code": code, "code_verifier": verifier,
+                                   "grant_type": "authorization_code", "redirect_uri": SIGN_IN}).encode()
+    try:
+        with urllib.request.urlopen(TOKEN_URL, form, timeout=30) as r:
+            t = json.load(r)
+    except urllib.error.HTTPError as e:
+        try:
+            why = str(json.load(e).get("error", ""))
+        except (ValueError, AttributeError):
+            why = ""
+        if why in ("invalid_client", "unauthorized_client"):
+            raise Problem("Google didn't recognise that client ID and secret: paste both again from Proton Pass")
+        raise Problem(f"Google refused the sign-in ({re.sub('[^a-z_]', '', why) or e.code})")
+    except OSError:
+        raise Problem("the Pi couldn't reach Google")
+    if SCOPE not in t.get("scope", "").split():
+        raise Problem("the Google Drive permission wasn't given: tick it on Google's page and choose Continue")
+    if not t.get("refresh_token"):
+        raise Problem("Google gave no lasting sign-in")
+    expiry = dt.datetime.now(dt.timezone.utc) + dt.timedelta(seconds=int(t.get("expires_in", 0)))
+    return {"access_token": t["access_token"], "token_type": "Bearer", "refresh_token": t["refresh_token"],
+            "expiry": expiry.isoformat(timespec="seconds").replace("+00:00", "Z")}
+
+
+def ask_client() -> tuple[str, str]:
+    while True:
+        cid = input("Paste the Google client ID: ").strip()
+        if re.fullmatch(r"[\w.-]+\.apps\.googleusercontent\.com", cid):
+            break
+        print("That doesn't look like a client ID (it ends in .apps.googleusercontent.com).")
+    while True:
+        secret = getpass.getpass("Paste the client secret (it won't show): ").strip()
+        if re.fullmatch(r"[\w-]{10,}", secret):
+            return cid, secret
+        print("That doesn't look like a client secret.")
 
 
 def cmd_sign_in(_=None) -> None:
@@ -270,21 +394,27 @@ def cmd_sign_in(_=None) -> None:
     if len(old) == 2 and input("Use the same Google client ID as before? [Y/n] ").strip().lower() in ("", "y", "yes"):
         cid, secret = old["client_id"], old["client_secret"]
     else:
-        cid = input("Paste the Google client ID: ").strip()
-        if not re.fullmatch(r"[\w.-]+\.apps\.googleusercontent\.com", cid):
-            raise Problem("that doesn't look like a client ID (it ends in .apps.googleusercontent.com)")
-        secret = getpass.getpass("Paste the client secret (it won't show): ").strip()
-        if not re.fullmatch(r"[\w-]{10,}", secret):
-            raise Problem("that doesn't look like a client secret")
-    # drive.file: rclone can only see files it made itself, nothing else in the Drive
+        cid, secret = ask_client()
     new = RCLONE_CONF.with_name("rclone.new")
-    write(new, f"[gdrive]\ntype = drive\nclient_id = {cid}\nclient_secret = {secret}\nscope = drive.file\n", 0o600)
-    print("\nOpen the 127.0.0.1 link below in a browser on this computer, and choose Allow.\n", flush=True)
     try:
-        r = subprocess.run(["rclone", "--config", str(new), "config", "reconnect", "gdrive:", "--auto-confirm"])
-        if r.returncode or "\ntoken = " not in new.read_text():
-            raise Problem("the Google sign-in didn't finish")
-        run(["rclone", "--config", new, "lsjson", "gdrive:"])
+        while True:
+            verifier, state = secrets.token_urlsafe(48), secrets.token_urlsafe(24)
+            challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+            print(f"\nOpen this in a browser on this computer:\n\n    {SIGN_IN}\n\n"
+                  "Choose your Google account. If Google says it hasn't verified the app, that's yours:\n"
+                  "choose Advanced, then Go to LED display backup, then Continue or Allow.\nWaiting for Google...", flush=True)
+            try:
+                token = google_token(cid, secret, google_code(cid, state, challenge), verifier)
+                write(new, f"[gdrive]\ntype = drive\nclient_id = {cid}\nclient_secret = {secret}\n"
+                           f"scope = drive.file\ntoken = {json.dumps(token)}\n", 0o600)
+                run(["rclone", "--config", new, "lsjson", "gdrive:"])
+                break
+            except Problem as e:
+                print(f"\nThat didn't work: {e}.")
+                if input("Try again? [Y/n] ").strip().lower() not in ("", "y", "yes"):
+                    raise Problem("the Google sign-in didn't finish")
+                if "client ID and secret" in str(e):
+                    cid, secret = ask_client()
         os.replace(new, RCLONE_CONF)
     finally:
         new.unlink(missing_ok=True)
@@ -396,6 +526,9 @@ def cmd_restore(a) -> None:
             raise Problem("that isn't a backup key (it starts AGE-SECRET-KEY-1)")
         man = unpack(f, m.group(), work)
         print(f"Backup opened and checked: made {man['made'].replace('T', ' at ')}, {len(man['files'])} files.")
+        if a.check:
+            print("Your key works and the backup is complete. Nothing was changed.")
+            return
         if not a.yes:
             print("This replaces the display's settings and keys, and the Matter pairings, with the ones in it.")
             ask_yes("The display and Matter stop for under a minute. Carry on?")
@@ -469,6 +602,7 @@ def main() -> None:
         p.set_defaults(fn=fn)
         if name == "restore":
             p.add_argument("--file", help="a downloaded .tar.gz.age backup")
+            p.add_argument("--check", action="store_true", help="open and check the backup, but change nothing")
             p.add_argument("--key-file", help="read the key from a file instead of asking")
             p.add_argument("--yes", action="store_true", help="don't ask before replacing the data")
     a = ap.parse_args()
