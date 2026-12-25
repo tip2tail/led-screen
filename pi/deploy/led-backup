@@ -3,7 +3,7 @@
 
   sudo led-backup setup            first time: make the key, sign in to Google, back up
   sudo led-backup run              back up now (the led-backup timer does this every night)
-  sudo led-backup status           when it last worked, and where to
+  sudo led-backup check            is it healthy? Google sign-in, latest backup, next one
   sudo led-backup list             the backups that can be restored
   sudo led-backup restore          pick a backup, paste the key, put everything back
   sudo led-backup restore --check  only check that your key opens a backup; changes nothing
@@ -63,8 +63,9 @@ SOURCES = [
     ("led-display", "/var/lib/led-display", "leddisplay", "led-display", {"logs"}),
     ("matter-server", "/var/lib/matter-server/data", "matter", "matter-server", set()),
 ]
-NEVER = ("matter.lock", "matter.pid")  # belong to the running process, so meaningless in a copy
+NEVER = ("matter.lock", "matter.pid", "backup-check.request")  # belong to the running process, so meaningless in a copy
 NAME = re.compile(r"led-pi-\d{4}-\d\d-\d\d-\d{6}\.tar\.gz\.age")
+TIMERS = ("led-backup.timer", "led-backup-check.timer", "led-backup-check.path")
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 SCOPE = "https://www.googleapis.com/auth/drive.file"  # only files this app made, nothing else in the Drive
@@ -251,7 +252,7 @@ def cmd_run(_=None) -> None:
             f = make_archive(Path(w), RECIPIENT.read_text().strip())
             count = upload(f, cfg["destination"], int(cfg["keep"]))
             st |= {"ok": True, "error": "", "last_ok": time.time(), "name": f.name, "size": f.stat().st_size,
-                   "count": count, "destination": cfg["destination"]}
+                   "count": count, "destination": cfg["destination"], "check": {"at": time.time(), "ok": True, "error": ""}}
     except Exception as e:
         st |= {"ok": False, "error": str(e) if isinstance(e, Problem) else f"unexpected: {type(e).__name__}"}
         raise
@@ -458,7 +459,7 @@ def cmd_setup(_=None) -> None:
         cmd_sign_in()
     print("Making the first backup...", flush=True)
     cmd_run()
-    systemctl("enable", "--now", "led-backup.timer")
+    systemctl("enable", "--now", *TIMERS)
     print("Done. It now runs by itself every night; the admin's Health tab shows how it's doing.")
 
 
@@ -568,7 +569,7 @@ def cmd_restore(a) -> None:
             for p in (work / "tree" / "led-backup").iterdir():
                 write(ETC / p.name, p.read_text(), 0o600)
             if signed_in() and RECIPIENT.exists():
-                systemctl("enable", "--now", "led-backup.timer")
+                systemctl("enable", "--now", *TIMERS)
                 print("Nightly backups are switched back on.")
     time.sleep(0 if ROOT else 8)
     down = [s for *_, s, _ in SOURCES if not systemctl("is-active", "--quiet", s, check=False)]
@@ -591,14 +592,47 @@ def cmd_list(_) -> None:
     show(remote_list(config()["destination"]))
 
 
-def cmd_status(_) -> None:
-    st = read_status()
-    if not st:
-        raise Problem("no backup has run yet")
+def next_run() -> float | None:
+    """When the nightly timer is next due, or None if it's off."""
+    try:
+        out = subprocess.run(["systemctl", "show", "led-backup.timer", "--timestamp=unix", "--property=NextElapseUSecRealtime",
+                              "--value"], capture_output=True, text=True, timeout=10).stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return float(out[1:]) if re.fullmatch(r"@\d+", out) else None
+
+
+def cmd_check(_) -> None:
+    """Look in Google Drive without changing anything there, and note the result for the Health tab."""
+    if not RECIPIENT.exists() or not signed_in():
+        raise Problem("not set up yet: run tools\\setup-backup.ps1 on the Surface")
+    st, problems, have = read_status(), [], []
+    try:
+        have = remote_list(config()["destination"])
+        if not have:
+            problems.append("there are no backups in Google Drive")
+        elif st.get("name") and not any(b["Name"] == st["name"] and b["Size"] == st["size"] for b in have):
+            problems.append("the last backup isn't in Google Drive any more")
+    except Problem as e:
+        problems.append(str(e))
+    st["check"] = {"at": time.time(), "ok": not problems, "error": problems[0] if problems else ""}
+    write(STATUS, json.dumps(st), 0o644)
+
     when = lambda t: dt.datetime.fromtimestamp(t).strftime("%a %d %b %Y, %H:%M") if t else "never"
-    print(f"Last good backup: {when(st.get('last_ok'))}")
-    if not st["ok"]:
+    print(f"Google Drive:     {problems[0] if problems else 'signed in and working'}")
+    print(f"Last good backup: {when(st.get('last_ok'))}" + (f" ({size_text(st['size'])}, {len(have)} kept)" if have and st.get("size") else ""))
+    if st.get("ok") is False:
         print(f"Last try failed:  {when(st['tried'])}: {st['error']}")
+        problems.append("the last backup failed")
+    elif time.time() - (st.get("last_ok") or 0) > 36 * 3600:
+        problems.append("there's been no backup for more than 36 hours")
+    due = next_run()
+    print(f"Next backup:      {when(due) if due else 'NOT SCHEDULED'}")
+    if not due:
+        problems.append("the nightly backup is switched off")
+    if problems:
+        raise Problem(problems[0])
+    print("All good.")
 
 
 def cmd_test(_) -> None:
@@ -626,7 +660,7 @@ def cmd_test(_) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser(prog="led-backup", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for name, fn in [("setup", cmd_setup), ("run", cmd_run), ("status", cmd_status), ("list", cmd_list),
+    for name, fn in [("setup", cmd_setup), ("run", cmd_run), ("check", cmd_check), ("list", cmd_list),
                      ("restore", cmd_restore), ("sign-in", cmd_sign_in), ("new-key", cmd_new_key), ("test", cmd_test)]:
         p = sub.add_parser(name)
         p.set_defaults(fn=fn)
@@ -641,7 +675,7 @@ def main() -> None:
     os.umask(0o077)
     try:
         lock = None
-        if a.cmd not in ("status", "list"):
+        if a.cmd != "list":
             RUN.mkdir(parents=True, exist_ok=True)
             lock = open(RUN / "lock", "w")
             try:

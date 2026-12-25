@@ -12,6 +12,7 @@ Routes
                                 changes, or after 20 s   (session)
   PUT  /api/settings            (session)
   POST /api/messages, DELETE /api/messages/<id>          (session)
+  POST /api/backup/check        look in Google Drive now  (session)
   POST /api/firmware?version=X  raw firmware.bin body    (session)
 
 Security (see docs/remote-access.md):
@@ -73,6 +74,7 @@ class App:
         self.board_online = False
         self.power_state = ""
         self.backup_state = ""
+        self.backup_asked = 0.0
         self.last_presence_log = 0.0
         self.seen_users: dict[str, float] = {}  # Access user -> last sign-in logged
         threading.Thread(target=self._watch_board, daemon=True).start()
@@ -97,7 +99,9 @@ class App:
             event("server", f"Backup failed: {b['error']}", "error")
         elif b["state"] == "late":
             event("server", "No backup for more than 36 hours", "error")
-        elif b["state"] == "ok" and was in ("failed", "late"):
+        elif b["state"] == "problem":
+            event("server", f"Backup check: {b['check']['error']}", "error")
+        elif b["state"] == "ok" and was in ("failed", "late", "problem"):
             event("server", "Backup working again")
 
     def health_events(self, old: dict, new: dict) -> None:
@@ -586,6 +590,11 @@ def make_handler(app: App):
                 token = app.store.add_share(ck, (f["arrive"] + dt.timedelta(hours=6)).timestamp())
                 event("activity", f"Flight tracking link made for {f.get('flight', '').upper()}", who=self.who())
                 return self.send(200, {"path": "/t/" + token, "expires": (f["arrive"] + dt.timedelta(hours=6)).timestamp()})
+            if path == "/api/backup/check":  # led-backup-check.path sees the request and runs the check as root
+                if time.time() - app.backup_asked > 10:
+                    app.backup_asked = time.time()
+                    backup.request_check(app.store.dir)
+                return self.send(200, {"ok": True})
             if path == "/api/test-pattern":
                 try:
                     secs = max(5, min(120, int(self.json_body().get("seconds", 15))))

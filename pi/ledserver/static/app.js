@@ -116,6 +116,7 @@ function readBins() {
 }
 
 // ---- rendering -------------------------------------------------------------
+let backupAsked = null;  // "Check now" pressed: when, and the check we'd already seen
 let clockSkew = 0;  // Pi clock minus this device's clock, in seconds: the times shown come from the Pi
 const ago = t => { if (!t) return 'never'; const s = Math.max(0, Math.round(Date.now() / 1000 + clockSkew - t)); return s < 90 ? s + ' s ago' : s < 5400 ? Math.round(s / 60) + ' min ago' : Math.round(s / 3600) + ' h ago'; };
 const dur = s => { s = Math.round(s); const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return (d ? d + 'd ' : '') + h + 'h ' + m + 'm'; };
@@ -131,7 +132,7 @@ function render() {
     chip(n.night ? (n.woken ? 'Night mode, woken' : 'Night mode') : 'Day'),
     chip('Brightness ' + (s.feed.device?.brightness ?? '?')),
     ...(d.fw ? [chip('Firmware ' + d.fw)] : []),
-    ...(['failed', 'late'].includes(s.backup?.state) ? [chip('Backup ' + s.backup.state, 'bad')] : []),
+    ...(['failed', 'late', 'problem'].includes(s.backup?.state) ? [chip('Backup ' + s.backup.state, 'bad')] : []),
     chip(s.auth?.method === 'access' ? 'Signed in as ' + s.auth.user : 'Password login'));
   $('#logout').dataset.access = s.auth?.method === 'access' ? '1' : '';
   const own = liveNow();
@@ -167,11 +168,18 @@ function render() {
   // ---- backup ---------------------------------------------------------------
   const b = s.backup || { state: 'none' };
   kv($('#health-backup'), b.state === 'none' ? [['Nightly backup', 'not set up yet: run tools\\setup-backup.ps1 on the Surface']] : [
-    ['Nightly backup', { ok: 'working', failed: 'FAILED: ' + b.error, late: 'LATE: nothing for more than 36 hours' }[b.state]],
+    ['Nightly backup', { ok: 'working', problem: 'PROBLEM: see Google Drive below', failed: 'FAILED: ' + b.error, late: 'LATE: nothing for more than 36 hours' }[b.state]],
+    ['Google Drive', !b.check?.at ? 'not checked yet' : (b.check.ok ? 'signed in and working' : b.check.error) + ', checked ' + ago(b.check.at)],
     ['Last good backup', b.last_ok ? ago(b.last_ok) + (b.size ? ', ' + (b.size / 1e6).toFixed(1) + ' MB' : '') : 'never'],
     ...(b.state === 'failed' ? [['Last try', ago(b.tried)]] : []),
+    ['Next backup', b.next ? new Date(b.next * 1000).toLocaleString('en-GB', { weekday: 'long', hour: '2-digit', minute: '2-digit' }) : 'NOT SCHEDULED: run tools\\setup-backup.ps1 on the Surface'],
     ...(b.last_ok ? [['Kept', b.count + ' in ' + b.destination.replace(/^gdrive:/, 'Google Drive, folder ')]] : []),
   ]);
+  $('#backup-check').disabled = b.state === 'none' || !!backupAsked;
+  if (backupAsked && (b.check?.at > backupAsked.seen || Date.now() - backupAsked.at > 60000)) {
+    $('#backup-result').textContent = b.check?.at > backupAsked.seen ? (b.check.ok ? 'All good' : 'Problem: ' + b.check.error) : 'No answer from the Pi\'s backup tool';
+    backupAsked = null; setTimeout(() => { if (!backupAsked) $('#backup-result').textContent = ''; }, 10000);
+  }
   // ---- panels --------------------------------------------------------------
   const nightNote = n.night ? (n.woken ? ' (night mode, woken)' : ' (night mode)') : '';
   const drawing = online && d.panel === 'ok' && d.fps > 1;
@@ -587,6 +595,11 @@ for (const b of document.querySelectorAll('[data-rot]')) b.onclick = async () =>
   try { await api('POST', '/api/rotation', { action: b.dataset.rot }); await refresh(); }
   catch (err) { $('#now-showing').textContent = 'Error: ' + err.message; }
   b.disabled = false;
+};
+$('#backup-check').onclick = async () => {
+  backupAsked = { at: Date.now(), seen: state.backup?.check?.at || 0 };
+  $('#backup-check').disabled = true; $('#backup-result').textContent = 'Checking...';
+  try { await api('POST', '/api/backup/check'); } catch (e) { backupAsked = null; $('#backup-result').textContent = 'Error: ' + e.message; }
 };
 $('#test-pattern').onclick = async () => {
   try { const r = await api('POST', '/api/test-pattern', { seconds: 15 }); $('#test-result').textContent = 'Sent: test pattern for ' + r.seconds + ' s'; }

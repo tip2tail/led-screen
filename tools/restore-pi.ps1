@@ -8,6 +8,7 @@
 [CmdletBinding()]  # so a mistyped or unknown switch is an error, not ignored
 param([switch]$Fresh, [switch]$Check, [string]$File)
 $ErrorActionPreference = 'Stop'
+if (-not $Fresh) { & "$PSScriptRoot\update-backup-tool.ps1" }
 if ($Check) {
     ssh -t pihole 'sudo led-backup restore --check'
     if ($LASTEXITCODE) { throw 'Not checked: see the message above.' }

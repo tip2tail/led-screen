@@ -1,0 +1,22 @@
+[Unit]
+Description=Check the backups in Google Drive (docs/backup.md)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/led-backup check
+Nice=10
+IOSchedulingClass=idle
+MemoryMax=200M
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+# unlocked copies live in /run (memory) while it works, and are removed afterwards
+RuntimeDirectory=led-backup
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+# rclone renews its Google sign-in in /etc/led-backup/rclone.conf
+ReadWritePaths=/etc/led-backup /var/lib/led-backup
+Environment=RCLONE_CACHE_DIR=/run/led-backup/cache

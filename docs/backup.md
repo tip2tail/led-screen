@@ -69,8 +69,14 @@ slightly tighter than before, which does no harm.
 
 ## When it goes wrong
 
-The admin's **Health** tab has a Backup card, and a red "Backup failed" or "Backup
-late" chip shows at the top of every tab. Late means nothing for 36 hours. The Logs
+**Is it healthy?** Look at the Backup card on the admin's **Health** tab, or run
+`.\tools\backup-status.ps1` on the Surface. Both say whether the Google sign-in still
+works, when the last good backup was and when the next is due. The Pi looks in Google
+Drive after each backup and at 08:10, 14:10 and 20:10; **Check now** on the card looks
+straight away.
+
+If something is wrong, a red "Backup failed", "Backup late" or "Backup problem" chip
+shows at the top of every tab. Late means nothing for 36 hours. The Logs
 tab records when it starts failing and when it recovers. A failed night is tried again
 three times, half an hour apart.
 
@@ -82,7 +88,7 @@ three times, half an hour apart.
 | Google Drive is full | free some space |
 
 ```
-sudo led-backup status      # when it last worked
+sudo led-backup check       # Google sign-in, last backup, next one
 sudo led-backup run         # back up now
 sudo led-backup list        # what's in Google Drive
 sudo led-backup test        # full round trip on the real data with a throwaway key; uploads nothing
@@ -135,6 +141,8 @@ No Google verification is needed: the only permission asked for is `drive.file`
   anything.
 - The result goes to `/var/lib/led-backup/status.json`, which the display server reads
   (`pi/ledserver/backup.py`). The server never sees the key or the Google sign-in.
+- **Check now** has the server touch `/var/lib/led-display/backup-check.request`;
+  `led-backup-check.path` sees that and runs the same fixed check as root.
 - To use somewhere other than Google Drive, add an rclone remote to
   `/etc/led-backup/rclone.conf` and put `{"destination": "remote:folder", "keep": 30}`
   in `/etc/led-backup/config.json`.

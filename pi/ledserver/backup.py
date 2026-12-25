@@ -8,26 +8,54 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import subprocess
 import time
 from pathlib import Path
 
 STATUS = Path(os.environ.get("LED_BACKUP_STATUS", "/var/lib/led-backup/status.json"))
+REQUEST = "backup-check.request"  # in the data folder; led-backup-check.path watches it
+OFFLINE = "couldn't reach Google Drive"  # the usual passing network trouble: shown, but no alarm
 LATE_AFTER = 36 * 3600  # it runs every 24 h, and retries for an hour and a half
 
 
+_next: dict = {"at": 0.0, "due": None}
+
+
+def next_run() -> float | None:
+    """When the nightly timer is next due, or None if it's off. Asks systemd once a minute."""
+    if time.time() - _next["at"] > 60:
+        try:
+            out = subprocess.run(["systemctl", "show", "led-backup.timer", "--timestamp=unix",
+                                  "--property=NextElapseUSecRealtime", "--value"],
+                                 capture_output=True, text=True, timeout=5).stdout.strip()
+        except (OSError, subprocess.TimeoutExpired):
+            out = ""
+        _next.update(at=time.time(), due=float(out[1:]) if re.fullmatch(r"@\d+", out) else None)
+    return _next["due"]
+
+
+def request_check(data_dir: Path) -> None:
+    (data_dir / REQUEST).write_text(str(int(time.time())))
+
+
 def state() -> dict:
-    """state: none (never run) | ok | failed | late, plus the details to show."""
+    """state: none (never run) | ok | failed | late | problem (Google sign-in or Drive), plus the details to show."""
     try:
         s = json.loads(STATUS.read_text())
     except (OSError, ValueError):
         return {"state": "none"}
     now, last = time.time(), s.get("last_ok")
     out = {"last_ok": last, "tried": s.get("tried"), "error": str(s.get("error", ""))[:200], "size": s.get("size"),
-           "count": s.get("count"), "destination": s.get("destination", "")}
+           "count": s.get("count"), "destination": s.get("destination", ""), "next": next_run()}
+    c = s.get("check") or {}
+    out["check"] = {"at": c.get("at"), "ok": bool(c.get("ok")), "error": str(c.get("error", ""))[:200]}
     if not s.get("ok"):
         out["state"] = "failed"
     elif not last or now - last > LATE_AFTER:
         out["state"] = "late"
+    elif c and not c.get("ok") and c.get("error") != OFFLINE:
+        out["state"] = "problem"
     else:
         out["state"] = "ok"
     return out

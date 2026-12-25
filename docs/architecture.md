@@ -44,7 +44,7 @@ pi/ledserver/    the Pi server: feed, admin API + page, modules, scheduler (stdl
 pi/deploy/       systemd units, installers (display, Matter, backup), led-display and led-backup commands
 pi/mock_feed.py  sample-screen server for the emulator (no auth)
 samples/         one example feed JSON per screen
-tools/           deploy-pi.ps1, deploy-firmware.ps1, setup-backup.ps1, restore-pi.ps1, extract_wasm.py, preview.mjs
+tools/           deploy-pi.ps1, deploy-firmware.ps1, setup-backup.ps1, backup-status.ps1, restore-pi.ps1, extract_wasm.py, preview.mjs
 ```
 
 ## Screens

@@ -11,9 +11,10 @@ fi
 install -d -m 700 /etc/led-backup
 install -d -m 755 /var/lib/led-backup
 install -m 755 deploy/led-backup /usr/local/bin/led-backup
-install -m 644 deploy/led-backup.service deploy/led-backup.timer /etc/systemd/system/
+install -m 644 deploy/led-backup.service deploy/led-backup.timer \
+  deploy/led-backup-check.service deploy/led-backup-check.timer deploy/led-backup-check.path /etc/systemd/system/
 systemctl daemon-reload
 if [ -s /etc/led-backup/recipient.txt ] && grep -q '^token = ' /etc/led-backup/rclone.conf 2>/dev/null; then
-  systemctl enable --now led-backup.timer >/dev/null 2>&1
+  systemctl enable --now led-backup.timer led-backup-check.timer led-backup-check.path >/dev/null 2>&1
 fi
 echo "led-backup installed"

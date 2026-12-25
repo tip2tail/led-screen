@@ -47,7 +47,7 @@ sudo led-display device-token       # the token for include/secrets.h
 sudo led-display new-device-token   # replace it, then update secrets.h and reflash
 sudo led-display offer-firmware VERSION FILE
 sudo led-display set-access TEAM_DOMAIN AUD   # Cloudflare Access sign-in through the tunnel
-sudo led-backup status              # the nightly backup; also run, list, restore, test
+sudo led-backup check               # the nightly backup; also run, list, restore, test
 systemctl status led-display
 journalctl -u led-display -f
 ```

@@ -95,7 +95,8 @@ doesn't matter.
   colour bars and a moving line. The board can't see its LEDs, so "lit" needs the
   power monitor or eyes.
 - **Power** (INA226 fitted): volts, amps, watts of the 5 V feed.
-- **Backup**: whether last night's backup worked, when, and how many are kept
+- **Backup**: whether last night's backup worked, when the next is due, how many are
+  kept, and whether the Google sign-in still works (**Check now** looks straight away)
   ([backup.md](backup.md)). A failed or late one also shows as a red chip on every tab.
 - **Presence sensor**: not fitted / OUT pin only / connected / not answering,
   its firmware, moving or still, distance (with a 0 to 6 m bar), when it last

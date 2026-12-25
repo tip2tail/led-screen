@@ -20,6 +20,7 @@ Close the monitor before uploading, or the upload can't open COM3.
 ```powershell
 .\tools\deploy-pi.ps1                  # copy pi/ledserver to the Pi, install, restart
 .\tools\deploy-pi.ps1 -WithMatter       # the same, and install or update the Matter server
+.\tools\backup-status.ps1              # is the backup healthy?
 .\tools\restore-pi.ps1                 # restore a backup (docs/backup.md)
 .\tools\deploy-firmware.ps1            # build the firmware and offer it to the board over the air
 ssh pihole 'journalctl -u led-display -n 50'

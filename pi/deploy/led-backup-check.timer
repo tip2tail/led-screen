@@ -1,0 +1,8 @@
+[Unit]
+Description=Check the backups in Google Drive, so a lost sign-in shows before the next backup
+
+[Timer]
+OnCalendar=*-*-* 08,14,20:10
+
+[Install]
+WantedBy=timers.target

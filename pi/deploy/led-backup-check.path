@@ -1,0 +1,10 @@
+[Unit]
+Description=Check the backups when "Check now" is pressed on the Health tab
+
+# The display server isn't root and can't see the Google sign-in. It can only touch this
+# file, which starts one fixed check.
+[Path]
+PathChanged=/var/lib/led-display/backup-check.request
+
+[Install]
+WantedBy=paths.target
