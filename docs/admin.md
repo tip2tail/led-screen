@@ -26,9 +26,9 @@ The top of the page draws exactly what the board is showing, refreshed every
 2 seconds. It runs the same LedScreens C++ as the board, compiled to
 WebAssembly (`pi/ledserver/static/screens.wasm`), and dims to match night
 mode. The chips above it show whether the board is online, day or night,
-brightness and firmware. 20 seconds after the board's last poll the picture dims
-under a "Board offline" notice with when it was last seen; behind it is what the
-board *would* show. The Health tab marks old readings "(when last seen)". The Pi
+brightness and firmware. 20 seconds after the board's last poll the line
+under the picture says "Board offline, last seen ...". The picture itself is never
+covered or dimmed: it carries on showing what the board *would* show. The Health tab marks old readings "(when last seen)". The Pi
 can't tell an unplugged board from one without Wi-Fi until it's back: the board
 then says which it was, and the board log records it ("The board had no Wi-Fi for
 4 min", firmware 0.3.10).

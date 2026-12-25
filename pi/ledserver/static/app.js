@@ -135,11 +135,12 @@ function render() {
     chip(s.auth?.method === 'access' ? 'Signed in as ' + s.auth.user : 'Password login'));
   $('#logout').dataset.access = s.auth?.method === 'access' ? '1' : '';
   const own = liveNow();
-  $('#now-showing').textContent = own ? 'Showing: ' + own.text : 'Showing: ' + (s.key || '?') + (s.rotation?.paused ? ' (paused' + (s.key !== s.rotation.paused ? ': back to ' + s.rotation.paused + ' after this' : '') + ')' : '');
-  if (!online && !own) $('#now-showing').textContent = 'What it would show: ' + (s.key || '?');
-  $('#board-off').hidden = online || !!own;
-  $('.panel-wrap').classList.toggle('off', !online && !own);
-  $('#board-off-title').textContent = d.last_seen ? 'Board offline, last seen ' + ago(d.last_seen) : 'Board offline, not seen since the server started';
+  $('#now-showing').textContent = own ? 'Showing: ' + own.text : (online ? 'Showing: ' : 'Would show: ') + (s.key || '?') + (s.rotation?.paused ? ' (paused' + (s.key !== s.rotation.paused ? ': back to ' + s.rotation.paused + ' after this' : '') + ')' : '');
+  if (!online && !own) {  // the picture stays as it is: Mark wants to see the screens with the board off
+    const off = document.createElement('span'); off.className = 'off';
+    off.textContent = 'Board offline, ' + (d.last_seen ? 'last seen ' + ago(d.last_seen) : 'not seen since the server started') + '. ';
+    $('#now-showing').prepend(off);
+  }
   const then = online ? '' : ' (when last seen)';  // old readings mustn't look current
   const was = v => v === '?' ? v : v + then;
   const pb = $('#rot-pause'), paused = !!s.rotation?.paused;
