@@ -14,7 +14,8 @@ import time
 from pathlib import Path
 
 STATUS = Path(os.environ.get("LED_BACKUP_STATUS", "/var/lib/led-backup/status.json"))
-REQUEST = "backup-check.request"  # in the data folder; led-backup-check.path watches it
+# in the data folder: led-backup-check.path and led-backup-now.path watch for these
+REQUESTS = {"check": "backup-check.request", "run": "backup-now.request"}
 OFFLINE = "couldn't reach Google Drive"  # the usual passing network trouble: shown, but no alarm
 LATE_AFTER = 36 * 3600  # it runs every 24 h, and retries for an hour and a half
 
@@ -38,8 +39,8 @@ def next_run() -> float | None:
     return _next["due"]
 
 
-def request_check(data_dir: Path) -> None:
-    (data_dir / REQUEST).write_text(str(int(time.time())))
+def request(data_dir: Path, what: str) -> None:
+    (data_dir / REQUESTS[what]).write_text(str(int(time.time())))
 
 
 def state() -> dict:

@@ -96,7 +96,7 @@ doesn't matter.
   power monitor or eyes.
 - **Power** (INA226 fitted): volts, amps, watts of the 5 V feed.
 - **Backup**: whether last night's backup worked, when the next is due, how many are
-  kept, and whether the Google sign-in still works (**Check now** looks straight away)
+  kept, and whether the Google sign-in still works (**Check now** looks straight away, **Back up now** makes one)
   ([backup.md](backup.md)). A failed or late one also shows as a red chip on every tab.
 - **Presence sensor**: not fitted / OUT pin only / connected / not answering,
   its firmware, moving or still, distance (with a 0 to 6 m bar), when it last

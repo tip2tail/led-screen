@@ -13,6 +13,7 @@ Routes
   PUT  /api/settings            (session)
   POST /api/messages, DELETE /api/messages/<id>          (session)
   POST /api/backup/check        look in Google Drive now  (session)
+  POST /api/backup/run          back up now               (session)
   POST /api/firmware?version=X  raw firmware.bin body    (session)
 
 Security (see docs/remote-access.md):
@@ -74,7 +75,7 @@ class App:
         self.board_online = False
         self.power_state = ""
         self.backup_state = ""
-        self.backup_asked = 0.0
+        self.backup_asked = {"check": 0.0, "run": 0.0}
         self.last_presence_log = 0.0
         self.seen_users: dict[str, float] = {}  # Access user -> last sign-in logged
         threading.Thread(target=self._watch_board, daemon=True).start()
@@ -590,10 +591,14 @@ def make_handler(app: App):
                 token = app.store.add_share(ck, (f["arrive"] + dt.timedelta(hours=6)).timestamp())
                 event("activity", f"Flight tracking link made for {f.get('flight', '').upper()}", who=self.who())
                 return self.send(200, {"path": "/t/" + token, "expires": (f["arrive"] + dt.timedelta(hours=6)).timestamp()})
-            if path == "/api/backup/check":  # led-backup-check.path sees the request and runs the check as root
-                if time.time() - app.backup_asked > 10:
-                    app.backup_asked = time.time()
-                    backup.request_check(app.store.dir)
+            if path in ("/api/backup/check", "/api/backup/run"):  # systemd sees the request and does it as root
+                what = path.rsplit("/", 1)[1]
+                if time.time() - app.backup_asked[what] < (5 if what == "check" else 30):
+                    return self.send(429, {"error": "only just asked: give it half a minute"})
+                app.backup_asked[what] = time.time()
+                backup.request(app.store.dir, what)
+                if what == "run":
+                    event("activity", "Backup asked for", who=self.who())
                 return self.send(200, {"ok": True})
             if path == "/api/test-pattern":
                 try:

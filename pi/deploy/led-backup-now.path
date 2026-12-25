@@ -1,0 +1,10 @@
+[Unit]
+Description=Back up when "Back up now" is pressed on the Health tab
+
+# As led-backup-check.path. It has its own service so that presses don't use up the
+# nightly backup's allowance of retries.
+[Path]
+PathChanged=/var/lib/led-display/backup-now.request
+
+[Install]
+WantedBy=paths.target

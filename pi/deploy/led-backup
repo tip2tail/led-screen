@@ -63,9 +63,9 @@ SOURCES = [
     ("led-display", "/var/lib/led-display", "leddisplay", "led-display", {"logs"}),
     ("matter-server", "/var/lib/matter-server/data", "matter", "matter-server", set()),
 ]
-NEVER = ("matter.lock", "matter.pid", "backup-check.request")  # belong to the running process, so meaningless in a copy
+NEVER = ("matter.lock", "matter.pid", "backup-check.request", "backup-now.request")  # belong to the running process, so meaningless in a copy
 NAME = re.compile(r"led-pi-\d{4}-\d\d-\d\d-\d{6}\.tar\.gz\.age")
-TIMERS = ("led-backup.timer", "led-backup-check.timer", "led-backup-check.path")
+TIMERS = ("led-backup.timer", "led-backup-check.timer", "led-backup-check.path", "led-backup-now.path")
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 SCOPE = "https://www.googleapis.com/auth/drive.file"  # only files this app made, nothing else in the Drive
@@ -237,9 +237,28 @@ def upload(f: Path, dest: str, keep: int) -> int:
     have = remote_list(dest)
     if not any(i["Name"] == f.name and i["Size"] == f.stat().st_size for i in have):
         raise Problem("the backup wasn't there after uploading")
-    for old in have[max(1, keep):]:
-        rclone("deletefile", f"{dest}/{old['Name']}")
-    return min(len(have), max(1, keep))
+    drop = to_drop([i["Name"] for i in have], keep)
+    for name in drop:
+        rclone("deletefile", f"{dest}/{name}")
+    return len(have) - len(drop)
+
+
+def to_drop(names: list[str], keep: int) -> list[str]:
+    """Which to delete, given names newest first: keep the last `keep` days, one a day.
+
+    The newest day keeps all of its backups, so pressing "Back up now" a lot never
+    pushes out an older day.
+    """
+    days, drop = [], []
+    for n in names:
+        day = n[7:17]
+        if day not in days:
+            days.append(day)
+            if len(days) > max(1, keep):
+                drop.append(n)
+        elif day != days[0]:
+            drop.append(n)
+    return drop
 
 
 def cmd_run(_=None) -> None:
@@ -682,10 +701,14 @@ def main() -> None:
         if a.cmd != "list":
             RUN.mkdir(parents=True, exist_ok=True)
             lock = open(RUN / "lock", "w")
-            try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                raise Problem("a backup or restore is already running")
+            for left in range(60 if a.cmd in ("run", "check") else 0, -1, -1):  # a check and a backup can meet
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if not left:
+                        raise Problem("a backup or restore is already running")
+                    time.sleep(1)
         a.fn(a)
     except Problem as e:
         sys.exit(f"Problem: {e}")

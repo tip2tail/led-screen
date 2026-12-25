@@ -1,8 +1,8 @@
 # Backup and restore
 
 Every night at 02:30 the Pi packs up what can't be downloaded again, encrypts it,
-and puts it in Google Drive in the folder **LED Display Pi backups**. The newest 30
-are kept; older ones go to Drive's bin.
+and puts it in Google Drive in the folder **LED Display Pi backups**. One a day
+is kept for the last 30 days (all of them for the newest day); older ones go to Drive's bin.
 
 | In the backup | From | Why |
 |---|---|---|
@@ -73,7 +73,7 @@ slightly tighter than before, which does no harm.
 `.\tools\backup-status.ps1` on the Surface. Both say whether the Google sign-in still
 works, when the last good backup was and when the next is due. The Pi looks in Google
 Drive after each backup and at 08:10, 14:10 and 20:10; **Check now** on the card looks
-straight away.
+straight away, and **Back up now** makes an extra backup, for example before a big change.
 
 If something is wrong, a red "Backup failed", "Backup late" or "Backup problem" chip
 shows at the top of every tab. Late means nothing for 36 hours. The Logs
@@ -141,8 +141,9 @@ No Google verification is needed: the only permission asked for is `drive.file`
   anything.
 - The result goes to `/var/lib/led-backup/status.json`, which the display server reads
   (`pi/ledserver/backup.py`). The server never sees the key or the Google sign-in.
-- **Check now** has the server touch `/var/lib/led-display/backup-check.request`;
-  `led-backup-check.path` sees that and runs the same fixed check as root.
+- **Check now** and **Back up now** have the server touch `backup-check.request` or
+  `backup-now.request` in `/var/lib/led-display`; `led-backup-check.path` and
+  `led-backup-now.path` see that and run the same fixed job as root.
 - To use somewhere other than Google Drive, add an rclone remote to
   `/etc/led-backup/rclone.conf` and put `{"destination": "remote:folder", "keep": 30}`
   in `/etc/led-backup/config.json`.
