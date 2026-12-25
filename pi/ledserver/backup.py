@@ -26,12 +26,15 @@ def next_run() -> float | None:
     """When the nightly timer is next due, or None if it's off. Asks systemd once a minute."""
     if time.time() - _next["at"] > 60:
         try:
-            out = subprocess.run(["systemctl", "show", "led-backup.timer", "--timestamp=unix",
-                                  "--property=NextElapseUSecRealtime", "--value"],
-                                 capture_output=True, text=True, timeout=5).stdout.strip()
+            out = subprocess.run(["busctl", "get-property", "org.freedesktop.systemd1",
+                                  "/org/freedesktop/systemd1/unit/led_2dbackup_2etimer",
+                                  "org.freedesktop.systemd1.Timer", "NextElapseUSecRealtime"],
+                                 capture_output=True, text=True, timeout=5).stdout
         except (OSError, subprocess.TimeoutExpired):
             out = ""
-        _next.update(at=time.time(), due=float(out[1:]) if re.fullmatch(r"@\d+", out) else None)
+        # microseconds; a stopped or missing timer gives 0 or the largest number there is
+        m = re.fullmatch(r"t (\d{16})\s*", out)
+        _next.update(at=time.time(), due=int(m.group(1)) / 1e6 if m else None)
     return _next["due"]
 
 

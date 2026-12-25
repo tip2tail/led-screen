@@ -595,11 +595,15 @@ def cmd_list(_) -> None:
 def next_run() -> float | None:
     """When the nightly timer is next due, or None if it's off."""
     try:
-        out = subprocess.run(["systemctl", "show", "led-backup.timer", "--timestamp=unix", "--property=NextElapseUSecRealtime",
-                              "--value"], capture_output=True, text=True, timeout=10).stdout.strip()
+        out = subprocess.run(["busctl", "get-property", "org.freedesktop.systemd1",
+                              "/org/freedesktop/systemd1/unit/led_2dbackup_2etimer",
+                              "org.freedesktop.systemd1.Timer", "NextElapseUSecRealtime"],
+                             capture_output=True, text=True, timeout=10).stdout
     except (OSError, subprocess.TimeoutExpired):
         return None
-    return float(out[1:]) if re.fullmatch(r"@\d+", out) else None
+    # "t 1798252200000000": microseconds. A stopped or missing timer gives 0 or the largest number there is.
+    m = re.fullmatch(r"t (\d{16})\s*", out)
+    return int(m.group(1)) / 1e6 if m else None
 
 
 def cmd_check(_) -> None:
