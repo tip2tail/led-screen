@@ -58,9 +58,11 @@ What was there before a restore is renamed, not deleted:
 services, swap the names back, and start them. Delete the old copies once happy.
 A device paired after the backup was made has to be paired again.
 
-**Tested so far** (25 December 2026): on the Pi, a backup of the real data was made,
-opened again and every file matched. Swapping the folders and restarting has only been
-tested on made-up data, not yet on the live Pi, and `-Fresh` not on a new SD card.
+**Tested** (25 December 2026) on the live Pi, from a backup kept on the Pi: everything
+came back, including the one paired Matter device, without pairing it again. The admin
+was away for about 4 seconds and Matter for about a minute. Not tested yet: a restore
+from Google Drive, and `-Fresh` on a new SD card. A restore may leave folder permissions
+slightly tighter than before, which does no harm.
 
 ## When it goes wrong
 
