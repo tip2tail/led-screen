@@ -72,6 +72,9 @@ SIGN_IN = "http://127.0.0.1:53682/"  # setup-backup.ps1 forwards this port from 
 KEY = re.compile(r"AGE-SECRET-KEY-1[0-9A-Z]{58}")
 
 
+API_OFF = "the Google Drive API is switched off in your Google project"
+
+
 class Problem(Exception):
     """Something to tell Mark in plain words."""
 
@@ -93,6 +96,8 @@ def explain(err: str, tool: str) -> str:
     """One line for the Health page, with no tokens in it."""
     if "invalid_grant" in err or "token expired" in err or "empty token" in err:
         return "the Google sign-in has expired: run tools\\setup-backup.ps1 -SignIn on the Surface"
+    if "accessNotConfigured" in err or "SERVICE_DISABLED" in err:
+        return API_OFF
     if "storageQuotaExceeded" in err:
         return "Google Drive is full"
     if re.search(r"no such host|network is unreachable|i/o timeout|connection refused|name resolution", err):
@@ -134,6 +139,10 @@ def read_status() -> dict:
         return json.loads(STATUS.read_text())
     except (OSError, ValueError):
         return {}
+
+
+def signed_in() -> bool:
+    return RCLONE_CONF.exists() and "\ntoken = " in RCLONE_CONF.read_text()
 
 
 def workdir() -> tempfile.TemporaryDirectory:
@@ -233,7 +242,7 @@ def upload(f: Path, dest: str, keep: int) -> int:
 
 
 def cmd_run(_=None) -> None:
-    if not RECIPIENT.exists() or not RCLONE_CONF.exists():
+    if not RECIPIENT.exists() or not signed_in():
         raise Problem("not set up yet: run tools\\setup-backup.ps1 on the Surface")
     st = read_status() | {"tried": time.time()}
     try:
@@ -395,36 +404,57 @@ def cmd_sign_in(_=None) -> None:
         cid, secret = old["client_id"], old["client_secret"]
     else:
         cid, secret = ask_client()
-    new = RCLONE_CONF.with_name("rclone.new")
-    try:
-        while True:
-            verifier, state = secrets.token_urlsafe(48), secrets.token_urlsafe(24)
-            challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
-            print(f"\nOpen this in a browser on this computer:\n\n    {SIGN_IN}\n\n"
-                  "Choose your Google account. If Google says it hasn't verified the app, that's yours:\n"
-                  "choose Advanced, then Go to LED display backup, then Continue or Allow.\nWaiting for Google...", flush=True)
-            try:
-                token = google_token(cid, secret, google_code(cid, state, challenge), verifier)
-                write(new, f"[gdrive]\ntype = drive\nclient_id = {cid}\nclient_secret = {secret}\n"
-                           f"scope = drive.file\ntoken = {json.dumps(token)}\n", 0o600)
-                run(["rclone", "--config", new, "lsjson", "gdrive:"])
-                break
-            except Problem as e:
-                print(f"\nThat didn't work: {e}.")
-                if input("Try again? [Y/n] ").strip().lower() not in ("", "y", "yes"):
-                    raise Problem("the Google sign-in didn't finish")
-                if "client ID and secret" in str(e):
-                    cid, secret = ask_client()
-        os.replace(new, RCLONE_CONF)
-    finally:
-        new.unlink(missing_ok=True)
+    while True:
+        if not signed_in():
+            save_google(cid, secret)  # so they needn't be pasted again if this stops here
+        verifier, state = secrets.token_urlsafe(48), secrets.token_urlsafe(24)
+        challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+        print(f"\nOpen this in a browser on this computer:\n\n    {SIGN_IN}\n\n"
+              "Choose your Google account. If Google says it hasn't verified the app, that's yours:\n"
+              "choose Advanced, then Go to LED display backup, then Continue or Allow.\nWaiting for Google...", flush=True)
+        try:
+            save_google(cid, secret, google_token(cid, secret, google_code(cid, state, challenge), verifier))
+            break
+        except Problem as e:
+            print(f"\nThat didn't work: {e}.")
+            if input("Try again? [Y/n] ").strip().lower() not in ("", "y", "yes"):
+                raise Problem("the Google sign-in didn't finish")
+            if "client ID and secret" in str(e):
+                cid, secret = ask_client()
     print("Signed in to Google Drive.")
+    check_drive()
+
+
+def save_google(cid: str, secret: str, token: dict | None = None) -> None:
+    write(RCLONE_CONF, f"[gdrive]\ntype = drive\nclient_id = {cid}\nclient_secret = {secret}\nscope = drive.file\n"
+                       + (f"token = {json.dumps(token)}\n" if token else ""), 0o600)
+
+
+def check_drive() -> None:
+    """Can we use the Drive? If its API is off, say where to switch it on, and wait."""
+    while True:
+        try:
+            rclone("lsjson", config()["destination"].split(":")[0] + ":")
+            return
+        except Problem as e:
+            if str(e) != API_OFF:
+                raise
+            # a client ID starts with its project's number, so the link opens the right project
+            m = re.search(r"^client_id = (\d+)-", RCLONE_CONF.read_text(), re.M)
+            print("\nYou're signed in, but the Google Drive API is switched off in your Google project.\n"
+                  "Open this, press Enable, and wait a minute or two:\n\n"
+                  "    https://console.cloud.google.com/apis/library/drive.googleapis.com"
+                  + (f"?project={m.group(1)}" if m else "") + "\n")
+            if input("Then press Enter to check again, or type stop: ").strip().lower() == "stop":
+                raise Problem("stopped. Your sign-in is saved: run setup-backup.ps1 again once the API is on")
 
 
 def cmd_setup(_=None) -> None:
     if not RECIPIENT.exists():
         cmd_new_key()
-    if not RCLONE_CONF.exists():
+    if signed_in():
+        check_drive()
+    else:
         cmd_sign_in()
     print("Making the first backup...", flush=True)
     cmd_run()
@@ -506,7 +536,7 @@ def cmd_restore(a) -> None:
             if not f.is_file():
                 raise Problem(f"there's no file {f}")
         else:
-            if not RCLONE_CONF.exists():
+            if not signed_in():
                 raise Problem("not signed in to Google Drive: download a backup in your browser and use --file")
             dest = config()["destination"]
             have = remote_list(dest)
@@ -534,10 +564,10 @@ def cmd_restore(a) -> None:
             ask_yes("The display and Matter stop for under a minute. Carry on?")
         kept = put_back(work / "tree")
         # Keep this Pi's own backup setup if it has one: the one in an old backup may be out of date.
-        if not RCLONE_CONF.exists() or not RECIPIENT.exists():
+        if not signed_in() or not RECIPIENT.exists():
             for p in (work / "tree" / "led-backup").iterdir():
                 write(ETC / p.name, p.read_text(), 0o600)
-            if RCLONE_CONF.exists() and RECIPIENT.exists():
+            if signed_in() and RECIPIENT.exists():
                 systemctl("enable", "--now", "led-backup.timer")
                 print("Nightly backups are switched back on.")
     time.sleep(0 if ROOT else 8)
@@ -556,7 +586,7 @@ def show(have: list[dict]) -> None:
 
 
 def cmd_list(_) -> None:
-    if not RCLONE_CONF.exists():
+    if not signed_in():
         raise Problem("not set up yet: run tools\\setup-backup.ps1 on the Surface")
     show(remote_list(config()["destination"]))
 

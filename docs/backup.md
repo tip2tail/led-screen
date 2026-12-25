@@ -77,6 +77,7 @@ three times, half an hour apart.
 | Message | Do |
 |---|---|
 | the Google sign-in has expired | `.\tools\setup-backup.ps1 -SignIn`. If it happens every week, the app is still in "Testing": press Publish app (below) |
+| the Google Drive API is switched off | switch it on ([step 2](#first-time-setup)), then run `.\tools\setup-backup.ps1` again: it keeps your key and sign-in |
 | couldn't reach Google Drive | usually passes by itself |
 | Google Drive is full | free some space |
 
