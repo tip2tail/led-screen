@@ -311,6 +311,7 @@ function render() {
   fillList('#football-list', ex.football || [], 'Nothing in the next 8 days (or not loaded yet)');
   renderMatter(ex.matter || [], ex.matter_connected, ex.ev, ex.tuya);
   renderMatterJobs(ex.matter_jobs || []);
+  renderOmoda(ex.omoda || {});
   fillList('#darts-list', ex.darts || [], 'No PDC darts today (or not loaded yet)');
   fillList('#planes-recent', ex.planes_recent || [], 'None yet');
 
@@ -530,6 +531,28 @@ $('#bins-preview').onclick = async () => {
   catch (err) { $('#bins-preview-result').textContent = 'Error: ' + err.message; }
   setTimeout(() => $('#bins-preview-result').textContent = '', 5000);
 };
+// ---- the car (Omoda) ---------------------------------------------------------------
+function renderOmoda(o) {
+  $('#omoda-logout').disabled = !o.signed_in;
+  let t = 'No account signed in.';
+  if (o.signed_out) t = 'Omoda has signed this account out: sign in again below.';
+  else if (o.signed_in) {
+    t = (o.car || 'Car') + ': ' + (o.status || 'nothing read yet') + (o.battery != null ? ', battery ' + Math.round(o.battery) + '%' : '')
+      + (o.seen ? ', reported ' + ago(o.seen) : '') + (o.charging ? ' (' + ({ home: 'at home', away: 'away from home' }[o.where] || 'checking where') + ')' : '') + '.';
+    if (o.cars > 1) t += ' The account has ' + o.cars + ' cars: this is the first.';
+    if (!o.home_known) t += ' The home charger has no reading, so home and away can\'t be told apart yet.';
+  }
+  $('#omoda-info').textContent = t;
+}
+const omodaSend = async body => {
+  const out = $('#omoda-result'), btn = $('#omoda-login'); out.textContent = 'Working...'; btn.disabled = true;
+  try { await api('POST', '/api/omoda', body); out.textContent = body.action === 'login' ? 'Signed in. Tick the box above and press Save.' : 'Removed'; refresh(); }
+  catch (e) { out.textContent = 'Error: ' + e.message; }
+  finally { btn.disabled = false; $('#omoda-pass').value = ''; }
+};
+$('#omoda-login').onclick = () => omodaSend({ action: 'login', email: $('#omoda-email').value.trim(), password: $('#omoda-pass').value });
+$('#omoda-logout').onclick = () => confirm('Remove the Omoda account from the display?') && omodaSend({ action: 'logout' });
+for (const id of ['#omoda-email', '#omoda-pass']) $(id).addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('#omoda-login').click(); } });
 // ---- Matter devices ---------------------------------------------------------------
 let matterEditing = false;
 function renderMatter(devs, connected, ev, tuya) {

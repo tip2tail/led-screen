@@ -513,6 +513,29 @@ def make_handler(app: App):
                     return self.send(502, {"error": msg})
                 event("activity", f"Device {ascii_text(name)}: {action}" + (f" {b.get('value')}" if action == "bright" else ""), who=self.who())
                 return self.send(200, {"ok": True})
+            if path == "/api/omoda":
+                # {"action": "login", "email": "...", "password": "..."} | {"action": "logout"}; the password isn't kept
+                car = app.registry.get("omoda")
+                try:
+                    b = self.json_body()
+                    action, email, pw = str(b["action"]), str(b.get("email", "")).strip(), str(b.get("password", ""))
+                except (KeyError, ValueError, TypeError, AttributeError):
+                    return self.send(400, {"error": "bad request"})
+                if not car or action not in ("login", "logout"):
+                    return self.send(400, {"error": "bad request"})
+                if action == "logout":
+                    car.logout()
+                    event("activity", "Omoda account removed", who=self.who())
+                    return self.send(200, car.summary())
+                if not re.fullmatch(r"[^@\s]{1,100}@[^@\s]{1,150}", email) or not 0 < len(pw) <= 200:
+                    return self.send(400, {"error": "type the account's email and password"})
+                try:
+                    out = car.login(email, pw)
+                except Exception as e:  # our own wording only: these never contain the login
+                    event("activity", "Omoda sign-in failed", "warn", who=self.who())
+                    return self.send(502, {"error": str(e) if isinstance(e, RuntimeError) else "sign-in failed: try again later"})
+                event("activity", "Omoda account signed in", who=self.who())
+                return self.send(200, out)
             if path == "/api/matter":
                 # {"action": "pair", "code": "..."} | {"action": "rename", "node": 1, "name": "Lounge"} | {"action": "remove", "node": 1}
                 mt = app.registry.get("matter")
@@ -903,6 +926,7 @@ def make_handler(app: App):
                     "ev": app.registry["matter"].ev_state() if "matter" in app.registry else {},
                     "tuya": {"devices": app.registry["tuya"].list, "readings": app.registry["tuya"].readings,
                              "calls": (app.registry["tuya"].data or {}).get("calls", 0)} if "tuya" in app.registry else {},
+                    "omoda": app.registry["omoda"].summary() if "omoda" in app.registry else {},
                     "matter_connected": bool("matter" in app.registry and app.registry["matter"].ws),
                     "matter_jobs": [{k: j[k] for k in ("id", "label", "room", "status", "message")} for j in app.registry["matter"].jobs] if "matter" in app.registry else [],
                     "planes_recent": [f"{time.strftime('%a %H:%M', time.localtime(r['at']))}  " + " ".join(

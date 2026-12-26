@@ -49,6 +49,7 @@ DEFAULT_SETTINGS: dict = {
         "football": {"enabled": False, "team": "Rangers", "team_id": "257", "live": True},
         "darts": {"enabled": False},
         "tuya": {"enabled": True, "region": "eu"},
+        "omoda": {"enabled": False},
         "matter": {"enabled": False, "climate": True, "home": True, "ev_node": "", "ev_rate": 0, "ev_show": True},
     },
     "ota": {"auto": True},

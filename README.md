@@ -65,6 +65,7 @@ ASCII shows as `?`. The Pi should send plain ASCII.
 - [docs/admin.md](docs/admin.md): the admin page and live viewer
 - [docs/backup.md](docs/backup.md): the nightly encrypted backup to Google Drive, and restoring
 - [docs/matter.md](docs/matter.md): the Matter server: install, update, where its data is
+- [docs/omoda.md](docs/omoda.md): the car's unofficial read-only connection, for "Charging away"
 - [docs/backlog.md](docs/backlog.md): queued work and ideas
 - [docs/remote-access.md](docs/remote-access.md): security model and options for reaching it from outside
 - [docs/cloudflare-tunnel.md](docs/cloudflare-tunnel.md): the plan for screen.markyoung.my, step by step

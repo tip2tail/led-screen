@@ -275,6 +275,24 @@
           </div>
         </details>
 
+        <details class="card mod" data-mod="omoda">
+          <summary><span class="t">Charging away (Omoda)</span><span class="sum"></span></summary>
+          <div class="body">
+            <label class="check"><input type="checkbox" data-k="modules.omoda.enabled"> Show when the car is charging away from home</label>
+            <p class="muted">The car says it's charging while the home charger is idle. Needs the home charger picked in the EV charging card, and can take 5 to 10 minutes to appear.</p>
+            <p id="omoda-info"></p>
+            <h3>Omoda account</h3>
+            <p class="muted">Unofficial: it uses the same service as the OMODA JAECOO app, which could change or stop at any time. It only reads: it can't lock, unlock or start anything, and never needs your car PIN. Use a second app account with the car shared to it, or the app on your phone will probably be signed out. The password is used once and not saved.</p>
+            <div class="row">
+              <label>Email <input id="omoda-email" type="email" autocomplete="off" maxlength="250"></label>
+              <label>Password <input id="omoda-pass" type="password" autocomplete="off" maxlength="200"></label>
+            </div>
+            <p class="actions"><button type="button" id="omoda-login" class="quiet">Sign in</button> <button type="button" id="omoda-logout" class="quiet">Remove account</button> <span class="saved" id="omoda-result" aria-live="polite"></span></p>
+            <p class="actions"><button type="button" class="preview-btn quiet" data-preview="omoda">Preview an example (30 s)</button> <span class="saved" aria-live="polite"></span></p>
+            <p class="status"></p>
+          </div>
+        </details>
+
         <details class="card mod" data-mod="matter">
           <summary><span class="t">Smart home (Matter)</span><span class="sum"></span></summary>
           <div class="body">

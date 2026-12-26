@@ -86,6 +86,7 @@ Then night mode sets the brightness (sent as `device.brightness`):
 | planes | adsb.fi open data `/api/v3/lat/../lon/../dist/..` (1 request a second max) | 10 s | planes within `radius_km` and below `max_alt_ft`: callsign, type, height, climbing or descending, distance and direction, track arrow. It flips every 6 s or so between that and the airline with the route (Virtual Radar Server's standing data on GitHub, then adsbdb; both free, no key, looked up once a day per callsign) |
 | matter | the Matter server on this Pi ([matter.md](matter.md)) | as it changes | INDOORS (temperature, humidity), HOME (what's on), EV charging |
 | tuya | Tuya's cloud API, for Smart Life devices ([admin.md](admin.md#ev-charging-from-smart-life-tuya-devices)) | 5 min, 1 min while charging | feeds the EV screen and the Devices tab |
+| omoda | the Omoda app's cloud service, unofficial and read-only ([omoda.md](omoda.md)) | 5 min | CHARGING AWAY, when the car charges and the home charger is idle |
 | trains | Realtime Trains | | **not written**: needs an API token from api-portal.rtt.io to build and test against |
 | bins | settings | | "BIN DAY TOMORROW" from `remind_from` the evening before, and "today" until 10:00 |
 
