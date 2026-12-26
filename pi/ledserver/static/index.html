@@ -262,6 +262,7 @@
               <label>Charger or its outlet <select data-k="modules.matter.ev_node" id="ev-node"><option value="">None</option></select></label>
               <label>Unit rate (pence per kWh) <input type="number" min="0" max="200" step="0.01" data-k="modules.matter.ev_rate"></label>
             </div>
+            <p class="actions"><button type="button" id="ev-all" class="quiet" hidden></button></p>
             <label class="check"><input type="checkbox" data-k="modules.matter.ev_show"> Show an "EV charging" screen while the car charges, and for an hour after</label>
             <p class="muted" id="ev-info">Pick the outlet the charger plugs into. A session starts above 500 W (a granny charger draws 1.4 to 2.3 kW; the outlet idles at 0 W) and ends after 5 minutes below 50 W. Energy comes from the outlet's own meter when it has one, otherwise it's added up from its power readings.</p>
             <h3>Smart Life account</h3>

@@ -554,15 +554,23 @@ $('#omoda-login').onclick = () => omodaSend({ action: 'login', email: $('#omoda-
 $('#omoda-logout').onclick = () => confirm('Remove the Omoda account from the display?') && omodaSend({ action: 'logout' });
 for (const id of ['#omoda-email', '#omoda-pass']) $(id).addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('#omoda-login').click(); } });
 // ---- Matter devices ---------------------------------------------------------------
-let matterEditing = false;
+let matterEditing = false, evShowAll = false;
+const EV_KINDS = ['cz', 'pc', 'qccdz'];  // Tuya categories: socket, power strip, EV charger
+$('#ev-all').onclick = () => { evShowAll = !evShowAll; const ex = state?.extra || {}; renderMatter(ex.matter || [], ex.matter_connected, ex.ev, ex.tuya); };
 function renderMatter(devs, connected, ev, tuya) {
-  const sel = $('#ev-node'), keep = sel.value;
+  const sel = $('#ev-node'), keep = sel.value, picked = state?.settings?.modules?.matter?.ev_node || '';
   const tdevs = tuya?.devices || [];
-  sel.replaceChildren(new Option('None', ''), ...devs.filter(d => d.watts != null || d.kwh_total != null || d.on != null).map(d => new Option(d.name + ' (Matter)', String(d.node_id))),
-    ...tdevs.map(d => new Option(d.name + ' (Smart Life)', 'tuya:' + d.id)));
+  // Only what a charger could be; the picked device always stays, and the button brings back the rest
+  const opts = [...devs.filter(d => d.watts != null || d.kwh_total != null || d.on != null)
+      .map(d => ({ id: String(d.node_id), text: d.name + ' (Matter)', fits: d.watts != null || d.kwh_total != null })),
+    ...tdevs.map(d => ({ id: 'tuya:' + d.id, text: d.name + ' (Smart Life)', fits: EV_KINDS.includes(d.category) }))];
+  const shown = opts.filter(o => evShowAll || o.fits || o.id === keep || o.id === picked);
+  sel.replaceChildren(new Option('None', ''), ...shown.map(o => new Option(o.text, o.id)));
   sel.value = keep;
+  $('#ev-all').hidden = !evShowAll && shown.length === opts.length;
+  $('#ev-all').textContent = evShowAll ? 'List only sockets and chargers' : "My charger isn't listed: show everything";
   const tl = $('#tuya-list'); tl.innerHTML = '';
-  for (const d of tdevs) {
+  for (const d of tdevs.filter(d => 'tuya:' + d.id === picked)) {  // the rest are on the Devices tab
     const r = tuya.readings?.[d.id], li = document.createElement('li');
     li.textContent = d.name + (d.online ? '' : ' (offline)') + (r ? ': ' + [r.watts != null ? r.watts + ' W' : '', r.kwh_total != null ? r.kwh_total + ' kWh total' : '', r.on != null ? (r.on ? 'on' : 'off') : ''].filter(Boolean).join(', ') : '');
     tl.append(li);
