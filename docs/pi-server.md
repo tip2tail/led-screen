@@ -83,7 +83,7 @@ Then night mode sets the brightness (sent as `device.brightness`):
 | clock | none | | idle board: split screen, F1 countdown (or the date) on the left, weather (or the time) on the right |
 | weather | Open-Meteo, free, no key | 15 min | current temperature and conditions, today and tomorrow |
 | f1 | OpenF1 `/v1/sessions` and `/v1/meetings`, free for schedules | 6 h | countdown in the rotation; alert before a session; "LIVE" during one |
-| planes | adsb.fi open data `/api/v3/lat/../lon/../dist/..` (1 request a second max) | 10 s | planes within `radius_km` and below `max_alt_ft`: callsign, type, height, climbing or descending, distance and direction, track arrow |
+| planes | adsb.fi open data `/api/v3/lat/../lon/../dist/..` (1 request a second max) | 10 s | planes within `radius_km` and below `max_alt_ft`: callsign, type, height, climbing or descending, distance and direction, track arrow. It flips every 6 s or so between that and the airline with the route (adsbdb, free, no key, looked up once a day per callsign) |
 | matter | the Matter server on this Pi ([matter.md](matter.md)) | as it changes | INDOORS (temperature, humidity), HOME (what's on), EV charging |
 | tuya | Tuya's cloud API, for Smart Life devices ([admin.md](admin.md#ev-charging-from-smart-life-tuya-devices)) | 5 min, 1 min while charging | feeds the EV screen and the Devices tab |
 | trains | Realtime Trains | | **not written**: needs an API token from api-portal.rtt.io to build and test against |
@@ -92,8 +92,7 @@ Then night mode sets the brightness (sent as `device.brightness`):
 All text goes through `ascii_text()` (the panel font is ASCII only).
 Each module's last success or error shows on the admin page's Health tab.
 
-Not done yet: plane route lookup from the callsign (for example "EDI to LHR"),
-live F1 positions (OpenF1's paid tier), trains.
+Not done yet: live F1 positions (OpenF1's paid tier), trains.
 
 ## Rules from the build plan, still to tune
 

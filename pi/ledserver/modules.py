@@ -9,6 +9,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import math
+import re
 import threading
 import time
 import unicodedata
@@ -319,6 +320,30 @@ class F1(Module):
 
 
 # ---- planes overhead (adsb.fi open data, 1 request a second max) ---------------
+# The three-letter code that starts an airline callsign (RYR7HP). Only the ones
+# likely over central Scotland; adsbdb is asked about any other.
+AIRLINES = {
+    "AAL": "American Airlines", "ABR": "ASL Airlines", "ACA": "Air Canada", "AFR": "Air France",
+    "AUR": "Aurigny", "BAW": "British Airways", "BCS": "DHL", "BOX": "AeroLogic", "CFE": "BA CityFlyer",
+    "CLX": "Cargolux", "DAL": "Delta", "DHK": "DHL", "DLH": "Lufthansa", "EIN": "Aer Lingus",
+    "EJU": "easyJet", "EUK": "Aer Lingus UK", "EWG": "Eurowings", "EXS": "Jet2", "EZS": "easyJet",
+    "EZY": "easyJet", "FDX": "FedEx", "FIN": "Finnair", "IBE": "Iberia", "ICE": "Icelandair",
+    "JBU": "JetBlue", "KLM": "KLM", "LOG": "Loganair", "NOZ": "Norwegian", "NSZ": "Norwegian",
+    "QTR": "Qatar Airways", "RRR": "Royal Air Force", "RUK": "Ryanair UK", "RYR": "Ryanair",
+    "SAS": "SAS", "SHT": "British Airways", "SWR": "Swiss", "THY": "Turkish Airlines", "TOM": "TUI",
+    "UAE": "Emirates", "UAL": "United", "UPS": "UPS", "VIR": "Virgin Atlantic", "VLG": "Vueling",
+    "WJA": "WestJet", "WUK": "Wizz Air UK", "WZZ": "Wizz Air",
+}
+
+
+def airport_name(a: dict) -> str:
+    """'Edinburgh', 'London Stansted': the airport's own name when it starts with its city, else the city."""
+    city = str(a.get("municipality") or "").strip()
+    name = re.sub(r"\b(International|Airport)\b", " ", str(a.get("name") or ""))
+    name = " ".join(name.split())
+    return name if name and name.lower().startswith(city.lower()) else city
+
+
 class Planes(Module):
     name = "planes"
     interval = 10
@@ -329,21 +354,57 @@ class Planes(Module):
         super().__init__(*a)
         self.seen: dict[str, float] = {}  # hex -> first time we showed it
         self.recent: list[dict] = self.store._load(self.RECENT).get("list", [])
-        self.routes: dict[str, str] = {}
+        self.flights: dict[str, dict] = {}   # callsign -> {"until": time, "info": flight_info()}
+        self.airlines: dict[str, str] = {}   # airline codes looked up on adsbdb
+
+    @staticmethod
+    def adsbdb(path: str):
+        """adsbdb's answer (free, no key), or None when it doesn't know."""
+        try:
+            return http_json(f"https://api.adsbdb.com/v0/{path}", timeout=8)["response"]
+        except urllib.error.HTTPError as e:
+            if e.code in (400, 404):
+                return None
+            raise
+
+    def flight_info(self, call: str) -> dict:
+        """{"airline", "from", "to", "from_name", "to_name"}, each "" if unknown.
+
+        Fetches, so only call it from the fetch thread. Answers are kept for a day,
+        but after a network error it asks again 5 minutes later.
+        """
+        call = call.strip().upper()
+        info = dict.fromkeys(("airline", "from", "to", "from_name", "to_name"), "")
+        if not any(ch.isdigit() for ch in call):  # a registration (GABCD): no airline or route
+            return info
+        now = time.time()
+        if call in self.flights and self.flights[call]["until"] > now:
+            return self.flights[call]["info"]
+        keep = 86400
+        code = call[:3] if re.fullmatch(r"[A-Z]{3}\d[A-Z0-9]*", call) else ""
+        info["airline"] = AIRLINES.get(code) or self.airlines.get(code, "")
+        try:
+            r = self.adsbdb("callsign/" + urllib.parse.quote(call, safe=""))
+            fr = r.get("flightroute") if isinstance(r, dict) else None
+            if fr:
+                o, d = fr["origin"], fr["destination"]
+                info.update({"from": o["iata_code"], "to": d["iata_code"],
+                             "from_name": airport_name(o), "to_name": airport_name(d)})
+                info["airline"] = info["airline"] or (fr.get("airline") or {}).get("name", "")
+            if code and not info["airline"]:
+                found = self.adsbdb("airline/" + code)
+                if isinstance(found, list) and found:
+                    self.airlines[code] = info["airline"] = found[0]["name"]
+        except Exception:
+            keep = 300
+        self.flights = {k: v for k, v in self.flights.items() if v["until"] > now}
+        self.flights[call] = {"until": now + keep, "info": info}
+        return info
 
     def route(self, call: str) -> str:
-        """'EDI>LGW' from adsbdb (free, no key), cached; '' if unknown."""
-        call = call.strip().upper()
-        if not call or not any(ch.isdigit() for ch in call):
-            return ""
-        if call not in self.routes:
-            try:
-                r = http_json(f"https://api.adsbdb.com/v0/callsign/{urllib.parse.quote(call)}", timeout=8)
-                fr = r["response"]["flightroute"]
-                self.routes[call] = f"{fr['origin']['iata_code']}>{fr['destination']['iata_code']}"
-            except Exception:
-                self.routes[call] = ""
-        return self.routes[call]
+        """'EDI>LGW', or '' if unknown."""
+        i = self.flight_info(call)
+        return f"{i['from']}>{i['to']}" if i["from"] and i["to"] else ""
 
     def remember(self, a: dict) -> None:
         """Keep the last few planes that came overhead (newest first)."""
@@ -385,6 +446,7 @@ class Planes(Module):
         near.sort(key=lambda a: a["km"])
         self.data = near
         for a in near:
+            self.flight_info(a.get("flight") or "")  # ready for the overhead screen
             self.remember(a)
 
     def candidates(self, now):
@@ -416,13 +478,39 @@ class Planes(Module):
             climb = "climbing" if rate > 300 else "descending" if rate < -300 else "level"
             l1 = f"{a.get('t', '?')}  {a['alt_baro']:,} ft  {climb}  {a['km']:.1f} km {compass(a.get('dir', 0))}"
             l2 = " ".join(x for x in (a.get("r", ""), a.get("desc", "")) if x)
+            headline, lines = call, [l1, l2]
+            show = float(c.get("show_seconds", 25))
+            who = self.who_screen(call)
+            if who and self.flip_page(t - first, show) == 0:
+                headline, lines = who
             return [{"priority": P_PLANE, "key": "plane-" + a["hex"], "screen": {
                 "mode": "plane", "layout": "standard", "label": "PLANE OVERHEAD", "accent": "#0b6e4f",
                 "heading": int(a.get("track", -1)) if a.get("track") is not None else -1,
-                "headline": ascii_text(call), "headline_color": "#ffffff",
-                "lines": [ascii_text(l1), ascii_text(l2)], "line_colors": ["#ffb000", "#9a9a9a"],
+                "headline": ascii_text(headline), "headline_color": "#ffffff",
+                "lines": [ascii_text(x) for x in lines], "line_colors": ["#ffb000", "#9a9a9a"],
             }}]
         return []
+
+    FLIP_SECONDS = 6  # the board polls every 3 s, so much shorter pages could be missed
+
+    @classmethod
+    def flip_page(cls, age: float, show: float) -> int:
+        """0 = airline and route, 1 = flight details: equal turns that fill the show time."""
+        turns = max(2, round(show / cls.FLIP_SECONDS))
+        return min(int(age * turns / show), turns - 1) % 2
+
+    def who_screen(self, call: str) -> tuple[str, list[str]] | None:
+        """Headline and lines with the airline and route, or None if neither is known (yet)."""
+        i = self.flights.get(call.upper(), {}).get("info")
+        if not i or not (i["airline"] or i["from"]):
+            return None
+        codes = f"{i['from']} > {i['to']}" if i["from"] and i["to"] else ""
+        if not codes:
+            return i["airline"], ["Route not known", call]
+        names = f"{i['from_name']} > {i['to_name']}" if i["from_name"] and i["to_name"] else codes
+        if not i["airline"]:
+            return codes, [names, call]
+        return i["airline"], [names, f"{codes}  {call}"]
 
 
 # ---- trains (Realtime Trains: needs a token) -----------------------------------
