@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import html
 import math
 import re
 import time
@@ -172,6 +173,7 @@ class Warnings(Module):
 # ---- football (ESPN's public site API: unofficial, free, no key) ------------------------
 ESPN = "https://site.api.espn.com/apis/site/v2/sports/soccer"
 TSDB = "https://www.thesportsdb.com/api/v1/json/123"  # TheSportsDB's free public key
+TV_GUIDE = "https://www.live-footballontv.com"  # UK listings, one page per team
 # Sky channel numbers (Sky Q / Sky+ in the UK), checked June 2026. A channel
 # not listed here shows by name only: no guessed numbers.
 SKY_NUMBERS = {
@@ -183,6 +185,29 @@ SKY_NUMBERS = {
 def sky_number(channel: str) -> int | None:
     c = re.sub(r"\s+(hd|uhd|uk)$", "", channel.strip().lower())
     return SKY_NUMBERS.get(c)
+
+
+def guide_channels(page: str, team: str, day: dt.date) -> list[str]:
+    """UK channels for this team's match on this day, from a live-footballontv.com team page."""
+    def text(s: str) -> str:
+        return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", s)).split())
+
+    # Each date is an anchor such as <a id="2026Dec26">, followed by that day's fixtures.
+    parts = re.split(r'<a id="(\d{4}[A-Z][a-z]{2}\d{2})">', page)
+    for date, block in zip(parts[1::2], parts[2::2]):
+        try:
+            if dt.datetime.strptime(date, "%Y%b%d").date() != day:
+                continue
+        except ValueError:
+            continue
+        for fixture in block.split('<div class="fixture">')[1:]:
+            teams = re.search(r'class="fixture__teams">(.*?)</div>', fixture, re.S)
+            if teams and team.strip().lower() in text(teams[1]).lower().split(" v "):
+                pills = re.findall(r'class="channel-pill"[^>]*>(.*?)</span>', fixture, re.S)
+                return [c for c in map(text, pills) if c]
+    return []
+
+
 COMPETITIONS = ["sco.1", "sco.tennents", "sco.cis", "uefa.champions", "uefa.europa", "uefa.europa.conf"]
 
 
@@ -261,32 +286,44 @@ class Football(Module):
         self.data = {"at": now, "calls": self.calls}
 
     def lookup_tv(self) -> None:
-        """UK TV channel for the next match, from TheSportsDB's free listings (community kept, so may be missing)."""
+        """UK TV channel for the next match: the live-footballontv.com guide, then TheSportsDB (community kept, often missing)."""
         utc = dt.datetime.now(dt.timezone.utc)
-        nxt = [m for m in self.matches if m["state"] != "post" and self.kickoff(m) > utc - dt.timedelta(hours=3)][:1]
-        for m in nxt:
-            if self.kickoff(m) - utc > dt.timedelta(days=8):
-                continue
+        nxt = next((m for m in self.matches if m["state"] != "post" and self.kickoff(m) > utc - dt.timedelta(hours=3)), None)
+        if not nxt or self.kickoff(nxt) - utc > dt.timedelta(days=8):
+            return
+        failed = False
+        for source in (self.tv_from_guide, self.tv_from_tsdb):
             try:
-                if not self.tsdb_team:  # TheSportsDB's id for the same team, matched on its ESPN id
-                    teams = (self.get(f"{TSDB}/searchteams.php?t={urllib.parse.quote(self.cfg().get('team', 'Rangers'))}") or {}).get("teams") or []
-                    self.tsdb_team = next((t["idTeam"] for t in teams if str(t.get("idESPN")) == self.team()), "")
-                if not self.tsdb_team:
-                    return
-                evs = (self.get(f"{TSDB}/eventsnext.php?id={self.tsdb_team}") or {}).get("events") or []
-                day = self.kickoff(m).strftime("%Y-%m-%d")
-                ev = next((e for e in evs if e.get("dateEvent") == day), None)
-                if not ev:
-                    continue
-                tv = (self.get(f"{TSDB}/lookuptv.php?id={ev['idEvent']}") or {}).get("tvevent") or []
-                uk = [t["strChannel"] for t in tv if t.get("strCountry") == "United Kingdom" and t.get("strChannel")]
+                uk = source(nxt)
+            except Exception:  # TV is a nice-to-have: never break the scores for it
+                failed = True
+                continue
+            if uk:
                 uk.sort(key=lambda c: sky_number(c) is None)  # ones with a Sky number first
-                if uk:
-                    self.tv[m["id"]] = {"channel": uk[0], "sky": sky_number(uk[0]), "at": time.time()}
-                else:
-                    self.tv.pop(m["id"], None)
-            except Exception:
-                pass  # TV is a nice-to-have: never break the scores for it
+                self.tv[nxt["id"]] = {"channel": uk[0], "sky": sky_number(uk[0]), "at": time.time()}
+                return
+        if not failed:  # keep a channel we already know if a source was only unreachable
+            self.tv.pop(nxt["id"], None)
+
+    def tv_from_guide(self, m: dict) -> list[str]:
+        team = str(self.cfg().get("team", "Rangers"))
+        slug = re.sub(r"[^a-z0-9]+", "-", ascii_text(team).lower()).strip("-")
+        self.calls += 1
+        return guide_channels(http_text(f"{TV_GUIDE}/{slug}-on-tv.html"), team, self.kickoff(m).astimezone().date())
+
+    def tv_from_tsdb(self, m: dict) -> list[str]:
+        if not self.tsdb_team:  # TheSportsDB's id for the same team, matched on its ESPN id
+            teams = (self.get(f"{TSDB}/searchteams.php?t={urllib.parse.quote(self.cfg().get('team', 'Rangers'))}") or {}).get("teams") or []
+            self.tsdb_team = next((t["idTeam"] for t in teams if str(t.get("idESPN")) == self.team()), "")
+        if not self.tsdb_team:
+            return []
+        evs = (self.get(f"{TSDB}/eventsnext.php?id={self.tsdb_team}") or {}).get("events") or []
+        day = self.kickoff(m).strftime("%Y-%m-%d")
+        ev = next((e for e in evs if e.get("dateEvent") == day), None)
+        if not ev:
+            return []
+        tv = (self.get(f"{TSDB}/lookuptv.php?id={ev['idEvent']}") or {}).get("tvevent") or []
+        return [t["strChannel"] for t in tv if t.get("strCountry") == "United Kingdom" and t.get("strChannel")]
 
     def tv_text(self, m: dict) -> str:
         t = self.tv.get(m["id"])
