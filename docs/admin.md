@@ -251,6 +251,10 @@ Getting the keys (Tuya's console changes its wording often, so this is approxima
 
 Expiry: the free IoT Core trial runs for up to 6 months (new accounts may start with 1); extend it from Cloud > Cloud Services > IoT Core > View Details before it runs out. When it lapses, the EV screen stops updating and the card shows a Tuya error. A local, cloud-free alternative (tinytuya, one-time key fetch) would need a Python package installed on the Pi.
 
+### Settings forms and Save
+
+Save sends every value in the form, so a form that was never filled saves blanks. On 26 Dec 2026 that wiped the EV charger choice, train station, bins, flights and holidays: anything that fires `input` before the first `/api/state` arrives (a password manager's autofill, say) counted as editing and stopped the form being filled. Now the first state always fills the forms, Save refuses until it has, only real settings count as editing, and a saved charger that isn't in the list keeps its place.
+
 ## Devices tab
 
 Switch smart devices from the admin. `GET /api/devices` lists Matter devices paired with the display (on/off, and level where the light has the Level Control cluster) and Smart Life devices (on/off via `switch_led`/`switch_1`/`switch`, brightness via `bright_value_v2`/`bright_value`, blinds via `control` open/stop/close). States are fetched when the tab opens or on Refresh (one batched Tuya status call, plus each device's function list once a day), not on a timer. `POST /api/devices {"source", "id", "action", "value"}` sends the command and logs it in the activity log. The EV outlet asks before switching off, and heaters (Tuya category `qn`, the fireplace) ask before switching on. If Smart Life refuses commands, the app account was linked to the Tuya project read-only: change the linked account's permission to controllable in the Tuya console (project > Devices > Link App Account), or unlink and link again.

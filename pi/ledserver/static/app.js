@@ -1,7 +1,7 @@
 'use strict';
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
-let state = null, editing = false, viewerStarted = false;
+let state = null, editing = false, filled = false, viewerStarted = false;
 
 async function api(method, path, body, raw, timeout) {
   // redirect 'manual': the API never redirects, so one is Cloudflare Access asking for a new sign-in
@@ -337,7 +337,8 @@ function render() {
   kv($('#fw-info'), [['Board is running', d.fw || '?'], ['Uploaded', s.firmware.version ? s.firmware.version + ' (' + Math.round(s.firmware.size / 1024) + ' KB, ' + ago(s.firmware.uploaded) + ')' : 'nothing yet'],
     ['Automatic updates', s.settings.ota.auto ? 'on' : 'off']]);
 
-  if (!editing) {
+  if (!editing || !filled) {  // always once: a browser's autofill can look like editing before the values arrive
+    filled = true;
     fillForm($('#night-form'), s.settings); fillForm($('#modules-form'), s.settings); fillForm($('#system-form'), s.settings);
     if (stations) showStation(); else loadStations();
     $('#bins').innerHTML = ''; for (const b of s.settings.modules.bins.collections) binRow(b);
@@ -566,6 +567,8 @@ function renderMatter(devs, connected, ev, tuya) {
     ...tdevs.map(d => ({ id: 'tuya:' + d.id, text: d.name + ' (Smart Life)', fits: EV_KINDS.includes(d.category) }))];
   const shown = opts.filter(o => evShowAll || o.fits || o.id === keep || o.id === picked);
   sel.replaceChildren(new Option('None', ''), ...shown.map(o => new Option(o.text, o.id)));
+  // keep the saved charger choosable while its device list isn't loaded, or Save would clear it
+  if (picked && !opts.some(o => o.id === picked)) sel.append(new Option('Saved charger (not connected right now)', picked));
   sel.value = keep;
   $('#ev-all').hidden = !evShowAll && shown.length === opts.length;
   $('#ev-all').textContent = evShowAll ? 'List only sockets and chargers' : "My charger isn't listed: show everything";
@@ -649,9 +652,11 @@ $('#test-pattern').onclick = async () => {
 };
 $('#log-kind').onchange = loadLogs; $('#log-problems').onchange = loadLogs; $('#log-refresh').onclick = loadLogs;
 for (const f of ['#night-form', '#modules-form', '#system-form']) {
-  $(f).addEventListener('input', () => editing = true);
+  // the sign-in, key and pairing boxes aren't settings, so typing there isn't an unsaved edit
+  $(f).addEventListener('input', e => { if (e.target.matches('[data-k]') || e.target.closest('#bins, #flights, #holidays')) editing = true; });
   $(f).onsubmit = async e => {
     e.preventDefault();
+    if (!filled) return flash(e.target, 'Not loaded yet: nothing was saved. Try again in a moment.');  // or it would save blanks
     const body = readForm(e.target);
     if (e.target.id === 'modules-form') {
       setK(body, 'modules.bins.collections', readBins());
