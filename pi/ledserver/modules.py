@@ -6,6 +6,7 @@ first (see scheduler.py). Screen fields are documented in docs/feed-format.md.
 """
 from __future__ import annotations
 
+import csv
 import datetime as dt
 import json
 import math
@@ -52,10 +53,14 @@ class RateLimited(Exception):
 
 
 def http_json(url: str, timeout: float = 10):
-    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"})
+    return json.loads(http_text(url, timeout, "application/json"))
+
+
+def http_text(url: str, timeout: float = 10, accept: str = "*/*") -> str:
+    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": accept})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
-            return json.loads(r.read().decode("utf-8"))
+            return r.read().decode("utf-8-sig")
     except urllib.error.HTTPError as e:
         if e.code == 429:
             try:
@@ -336,12 +341,55 @@ AIRLINES = {
 }
 
 
+# Where the airport's listed city isn't what anyone calls it
+AIRPORT_NAMES = {"GLA": "Glasgow", "PIK": "Prestwick", "EMA": "East Midlands", "BFS": "Belfast Intl", "BHD": "Belfast City"}
+
+
 def airport_name(a: dict) -> str:
     """'Edinburgh', 'London Stansted': the airport's own name when it starts with its city, else the city."""
-    city = str(a.get("municipality") or "").strip()
+    if a.get("iata_code") in AIRPORT_NAMES:
+        return AIRPORT_NAMES[a["iata_code"]]
+    city = str(a.get("municipality") or "").split(",")[0].strip()
     name = re.sub(r"\b(International|Airport)\b", " ", str(a.get("name") or ""))
     name = " ".join(name.split())
     return name if name and name.lower().startswith(city.lower()) else city
+
+
+def km_between(a: tuple, b: tuple) -> float:
+    """Great-circle distance between two (lat, lon) points."""
+    la1, lo1, la2, lo2 = map(math.radians, (*a, *b))
+    h = math.sin((la2 - la1) / 2) ** 2 + math.cos(la1) * math.cos(la2) * math.sin((lo2 - lo1) / 2) ** 2
+    return 12742 * math.asin(min(1.0, math.sqrt(h)))
+
+
+def leg_fits(leg: dict, a: dict) -> bool:
+    """Could this aircraft (an adsb.fi record) really be flying this leg?
+
+    Airlines reuse callsigns, so a listed route can be an old one: adsbdb had RYR7HP
+    as Seville to Nantes while it climbed over Fauldhouse. A leg is believed only if
+    passing here is no big detour, and it isn't climbing out of its destination or
+    descending into its origin (the same flight number's other leg).
+    """
+    if a.get("lat") is None or a.get("lon") is None:
+        return False
+    here, o, d = (a["lat"], a["lon"]), leg["from_at"], leg["to_at"]
+    direct, done, left = km_between(o, d), km_between(o, here), km_between(here, d)
+    if done + left - direct > 80 + 0.05 * direct:
+        return False
+    rate = a.get("baro_rate", 0) or 0
+    if rate > 300 and left < 100 and left < done:
+        return False
+    if rate < -300 and done < 100 and done < left:
+        return False
+    return True
+
+
+def make_leg(o: dict, d: dict) -> dict:
+    """One flight between two airports, given as adsbdb describes them."""
+    return {"from": o["iata_code"], "to": d["iata_code"],
+            "from_name": airport_name(o), "to_name": airport_name(d),
+            "from_at": (float(o["latitude"]), float(o["longitude"])),
+            "to_at": (float(d["latitude"]), float(d["longitude"]))}
 
 
 class Planes(Module):
@@ -356,6 +404,7 @@ class Planes(Module):
         self.recent: list[dict] = self.store._load(self.RECENT).get("list", [])
         self.flights: dict[str, dict] = {}   # callsign -> {"until": time, "info": flight_info()}
         self.airlines: dict[str, str] = {}   # airline codes looked up on adsbdb
+        self.airports: dict[str, dict] = {}  # ICAO code -> airport, from Virtual Radar Server's data
 
     @staticmethod
     def adsbdb(path: str):
@@ -367,14 +416,49 @@ class Planes(Module):
                 return None
             raise
 
-    def flight_info(self, call: str) -> dict:
-        """{"airline", "from", "to", "from_name", "to_name"}, each "" if unknown.
+    VRS = "https://raw.githubusercontent.com/vradarserver/standing-data/main/"
 
+    def vrs_rows(self, path: str):
+        """Rows of one of Virtual Radar Server's CSV files, or None if there's no such file."""
+        try:
+            return csv.DictReader(http_text(self.VRS + path, timeout=15).splitlines())
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                return None
+            raise
+
+    def vrs_airport(self, icao: str) -> dict | None:
+        if icao not in self.airports:
+            for r in self.vrs_rows(f"airports/schema-01/{icao[0]}/{icao[:2]}.csv") or []:
+                if r["Code"] == icao:
+                    self.airports[icao] = {"iata_code": r["IATA"] or icao, "name": r["Name"], "municipality": r["Location"],
+                                           "latitude": r["Latitude"], "longitude": r["Longitude"]}
+                    break
+        return self.airports.get(icao)
+
+    def vrs_legs(self, code: str, number: str) -> list[dict]:
+        """The legs of a callsign's route from Virtual Radar Server's standing data
+        (free, no key, rebuilt nightly on GitHub): one CSV per airline, or ten for a big one."""
+        number = re.sub(r"^0+(?=\d)", "", number)
+        folder = f"routes/schema-01/{code[0]}/{code}-"
+        rows = self.vrs_rows(folder + "all.csv")
+        if rows is None:
+            rows = self.vrs_rows(f"{folder}{number[0]}.csv") or []
+        for r in rows:
+            if r["Callsign"] == code + number:
+                stops = [self.vrs_airport(c) for c in r["AirportCodes"].split("-") if c]
+                return [make_leg(o, d) for o, d in zip(stops, stops[1:]) if o and d]
+        return []
+
+    def flight_info(self, call: str) -> dict:
+        """{"airline": name or "", "legs": [make_leg(), ...]}, the likeliest source first.
+
+        A listed leg may be out of date: use leg() to get the one that fits the aircraft.
         Fetches, so only call it from the fetch thread. Answers are kept for a day,
         but after a network error it asks again 5 minutes later.
         """
         call = call.strip().upper()
-        info = dict.fromkeys(("airline", "from", "to", "from_name", "to_name"), "")
+        info = {"airline": "", "legs": []}
         if not any(ch.isdigit() for ch in call):  # a registration (GABCD): no airline or route
             return info
         now = time.time()
@@ -383,14 +467,17 @@ class Planes(Module):
         keep = 86400
         code = call[:3] if re.fullmatch(r"[A-Z]{3}\d[A-Z0-9]*", call) else ""
         info["airline"] = AIRLINES.get(code) or self.airlines.get(code, "")
+        if code:
+            try:
+                info["legs"] += self.vrs_legs(code, call[3:])
+            except Exception:
+                keep = 300
         try:
             r = self.adsbdb("callsign/" + urllib.parse.quote(call, safe=""))
             fr = r.get("flightroute") if isinstance(r, dict) else None
             if fr:
-                o, d = fr["origin"], fr["destination"]
-                info.update({"from": o["iata_code"], "to": d["iata_code"],
-                             "from_name": airport_name(o), "to_name": airport_name(d)})
                 info["airline"] = info["airline"] or (fr.get("airline") or {}).get("name", "")
+                info["legs"].append(make_leg(fr["origin"], fr["destination"]))
             if code and not info["airline"]:
                 found = self.adsbdb("airline/" + code)
                 if isinstance(found, list) and found:
@@ -401,10 +488,15 @@ class Planes(Module):
         self.flights[call] = {"until": now + keep, "info": info}
         return info
 
-    def route(self, call: str) -> str:
+    @staticmethod
+    def leg(info: dict, a: dict) -> dict | None:
+        """The leg this aircraft is flying, or None if no listed one is believable."""
+        return next((x for x in info["legs"] if leg_fits(x, a)), None)
+
+    def route(self, a: dict) -> str:
         """'EDI>LGW', or '' if unknown."""
-        i = self.flight_info(call)
-        return f"{i['from']}>{i['to']}" if i["from"] and i["to"] else ""
+        x = self.leg(self.flight_info(a.get("flight") or ""), a)
+        return f"{x['from']}>{x['to']}" if x else ""
 
     def remember(self, a: dict) -> None:
         """Keep the last few planes that came overhead (newest first)."""
@@ -412,7 +504,7 @@ class Planes(Module):
             return
         call = (a.get("flight") or a.get("r") or a["hex"]).strip()
         self.recent.insert(0, {"hex": a["hex"], "at": time.time(), "call": call, "type": a.get("t", ""),
-                               "desc": a.get("desc", ""), "alt": a.get("alt_baro"), "route": self.route(call)})
+                               "desc": a.get("desc", ""), "alt": a.get("alt_baro"), "route": self.route(a)})
         del self.recent[10:]
         self.store._save(self.RECENT, {"list": self.recent})
 
@@ -480,7 +572,7 @@ class Planes(Module):
             l2 = " ".join(x for x in (a.get("r", ""), a.get("desc", "")) if x)
             headline, lines = call, [l1, l2]
             show = float(c.get("show_seconds", 25))
-            who = self.who_screen(call)
+            who = self.who_screen(call, a)
             if who and self.flip_page(t - first, show) == 0:
                 headline, lines = who
             return [{"priority": P_PLANE, "key": "plane-" + a["hex"], "screen": {
@@ -499,15 +591,16 @@ class Planes(Module):
         turns = max(2, round(show / cls.FLIP_SECONDS))
         return min(int(age * turns / show), turns - 1) % 2
 
-    def who_screen(self, call: str) -> tuple[str, list[str]] | None:
+    def who_screen(self, call: str, a: dict) -> tuple[str, list[str]] | None:
         """Headline and lines with the airline and route, or None if neither is known (yet)."""
         i = self.flights.get(call.upper(), {}).get("info")
-        if not i or not (i["airline"] or i["from"]):
+        if not i:
             return None
-        codes = f"{i['from']} > {i['to']}" if i["from"] and i["to"] else ""
-        if not codes:
-            return i["airline"], ["Route not known", call]
-        names = f"{i['from_name']} > {i['to_name']}" if i["from_name"] and i["to_name"] else codes
+        x = self.leg(i, a)
+        if not x:
+            return (i["airline"], ["Route not known", call]) if i["airline"] else None
+        codes = f"{x['from']} > {x['to']}"
+        names = f"{x['from_name']} > {x['to_name']}" if x["from_name"] and x["to_name"] else codes
         if not i["airline"]:
             return codes, [names, call]
         return i["airline"], [names, f"{codes}  {call}"]
