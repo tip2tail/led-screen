@@ -325,6 +325,8 @@ class F1(Module):
 
 
 # ---- planes overhead (adsb.fi open data, 1 request a second max) ---------------
+FLIP_SECONDS = 6  # a screen with two pages; the board polls every 3 s, so much shorter could be missed
+
 # The three-letter code that starts an airline callsign (RYR7HP). Only the ones
 # likely over central Scotland; adsbdb is asked about any other.
 AIRLINES = {
@@ -341,8 +343,15 @@ AIRLINES = {
 }
 
 
-# Where the airport's listed city isn't what anyone calls it
-AIRPORT_NAMES = {"GLA": "Glasgow", "PIK": "Prestwick", "EMA": "East Midlands", "BFS": "Belfast Intl", "BHD": "Belfast City"}
+# For the recent planes headline, when the full name and the route don't fit together
+SHORT_AIRLINES = {
+    "Aer Lingus UK": "Aer Lingus", "American Airlines": "American", "British Airways": "BA", "Qatar Airways": "Qatar",
+    "Royal Air Force": "RAF", "Turkish Airlines": "Turkish", "Virgin Atlantic": "Virgin",
+}
+
+# Where the airport's listed city or full name isn't what anyone calls it
+AIRPORT_NAMES = {"GLA": "Glasgow", "PIK": "Prestwick", "ALC": "Alicante", "AGP": "Malaga", "EMA": "East Midlands",
+                 "BFS": "Belfast Intl", "BHD": "Belfast City"}
 
 
 def airport_name(a: dict) -> str:
@@ -402,7 +411,7 @@ class Planes(Module):
         super().__init__(*a)
         self.seen: dict[str, float] = {}  # hex -> first time we showed it
         self.recent: list[dict] = self.store._load(self.RECENT).get("list", [])
-        self.flights: dict[str, dict] = {}   # callsign -> {"until": time, "info": flight_info()}
+        self.flights: dict[str, dict] = {}   # callsign -> {"until": time, "info": flight_info(), "partial": bool}
         self.airlines: dict[str, str] = {}   # airline codes looked up on adsbdb
         self.airports: dict[str, dict] = {}  # ICAO code -> airport, from Virtual Radar Server's data
 
@@ -453,7 +462,7 @@ class Planes(Module):
     def flight_info(self, call: str) -> dict:
         """{"airline": name or "", "legs": [make_leg(), ...]}, the likeliest source first.
 
-        A listed leg may be out of date: use leg() to get the one that fits the aircraft.
+        A listed leg may be out of date: use who() to get the one that fits the aircraft.
         Fetches, so only call it from the fetch thread. Answers are kept for a day,
         but after a network error it asks again 5 minutes later.
         """
@@ -485,18 +494,20 @@ class Planes(Module):
         except Exception:
             keep = 300
         self.flights = {k: v for k, v in self.flights.items() if v["until"] > now}
-        self.flights[call] = {"until": now + keep, "info": info}
+        self.flights[call] = {"until": now + keep, "info": info, "partial": keep < 86400}
         return info
 
-    @staticmethod
-    def leg(info: dict, a: dict) -> dict | None:
-        """The leg this aircraft is flying, or None if no listed one is believable."""
-        return next((x for x in info["legs"] if leg_fits(x, a)), None)
+    def who(self, call: str, a: dict) -> dict | None:
+        """Who is flying this aircraft where: {"airline", "from", "to", "from_name", "to_name"}, each ""
+        if unknown. Never fetches: None until flight_info() has been asked about the callsign."""
+        info = self.flights.get(call.upper(), {}).get("info")
+        if info is None:
+            return None
+        leg = next((x for x in info["legs"] if leg_fits(x, a)), {})
+        return {"airline": info["airline"], **{k: leg.get(k, "") for k in ("from", "to", "from_name", "to_name")}}
 
-    def route(self, a: dict) -> str:
-        """'EDI>LGW', or '' if unknown."""
-        x = self.leg(self.flight_info(a.get("flight") or ""), a)
-        return f"{x['from']}>{x['to']}" if x else ""
+    # the parts of an adsb.fi record worth keeping for the recent planes list and the previews
+    KEEP = ("flight", "t", "r", "desc", "alt_baro", "baro_rate", "track", "dir", "km", "lat", "lon")
 
     def remember(self, a: dict) -> None:
         """Keep the last few planes that came overhead (newest first)."""
@@ -504,23 +515,67 @@ class Planes(Module):
             return
         call = (a.get("flight") or a.get("r") or a["hex"]).strip()
         self.recent.insert(0, {"hex": a["hex"], "at": time.time(), "call": call, "type": a.get("t", ""),
-                               "desc": a.get("desc", ""), "alt": a.get("alt_baro"), "route": self.route(a)})
+                               "desc": a.get("desc", ""), "alt": a.get("alt_baro"), "route": "",
+                               "a": {k: a[k] for k in self.KEEP if k in a}})
         del self.recent[10:]
         self.store._save(self.RECENT, {"list": self.recent})
 
-    def recent_screen(self, now: dt.datetime) -> dict | None:
+    def fill_in(self, loc: dict) -> None:
+        """Look up the airline and route of remembered planes that don't have them yet: new
+        ones, any whose lookup failed, and those saved before airlines were kept."""
+        changed = False
+        for r in self.recent:
+            if "who" in r:
+                continue
+            self.flight_info(r["call"])
+            if self.flights.get(r["call"].upper(), {}).get("partial"):
+                continue  # a network error: try again later
+            who = self.who(r["call"], {"lat": loc["lat"], "lon": loc["lon"], **r.get("a", {})}) or {}
+            r["who"], r["route"] = who, f"{who['from']}>{who['to']}" if who.get("from") else ""
+            changed = True
+        if changed:
+            self.store._save(self.RECENT, {"list": self.recent})
+
+    def recent_pages(self, now: dt.datetime) -> list[dict]:
+        """The last three planes, as two pages: airlines with routes, then callsigns with types."""
         rs = [r for r in self.recent if time.time() - r["at"] < 86400][:3]
         if not rs:
-            return None
+            return []
 
-        def one(r):
-            t = dt.datetime.fromtimestamp(r["at"]).astimezone(now.tzinfo)
-            return t, " ".join(x for x in (r["call"], r["type"], r["route"]) if x)
-        t0, h = one(rs[0])
-        lines = [f"{t:%H:%M} {txt}" for t, txt in map(one, rs[1:])]
-        return {"mode": "idle", "layout": "standard", "label": f"LAST PLANE AT {t0:%H:%M}", "accent": "#0b6e4f",
-                "headline": ascii_text(h), "headline_color": "#ffffff",
-                "lines": [ascii_text(x) for x in (lines + ["", ""])[:2]], "line_colors": ["#ffb000", "#ffb000"]}
+        def hhmm(r):
+            return f"{dt.datetime.fromtimestamp(r['at']).astimezone(now.tzinfo):%H:%M}"
+
+        def codes(w):
+            return f"{w['from']}>{w['to']}" if w.get("from") else ""
+
+        def who_big(r):  # up to 21 characters stand still
+            w = r.get("who") or {}
+            name = w.get("airline") or r["call"]
+            text = f"{name} {codes(w)}".strip()
+            return text if len(text) <= 21 else f"{SHORT_AIRLINES.get(name, name)} {codes(w)}".strip()
+
+        def who_line(r):  # up to 42 characters stand still
+            w = r.get("who") or {}
+            name = w.get("airline") or r["call"]
+            if not w.get("from"):
+                return f"{hhmm(r)} {name}"
+            full = f"{hhmm(r)} {name}  {w['from_name']} > {w['to_name']}"
+            return full if w["from_name"] and w["to_name"] and len(full) <= 42 else f"{hhmm(r)} {name}  {codes(w)}"
+
+        def what(r):
+            return " ".join(x for x in (r["call"], r["type"]) if x)
+
+        def what_line(r):
+            return f"{hhmm(r)} {what(r)}" + (f"  {r['desc']}" if r.get("desc") else "")
+
+        def page(headline, lines):
+            return {"mode": "idle", "layout": "standard", "label": f"LAST PLANE AT {hhmm(rs[0])}", "accent": "#0b6e4f",
+                    "headline": ascii_text(headline), "headline_color": "#ffffff",
+                    "lines": [ascii_text(x) for x in (lines + ["", ""])[:2]], "line_colors": ["#ffb000", "#ffb000"]}
+        pages = [page(what(rs[0]), [what_line(r)[:42].rstrip() for r in rs[1:]])]
+        if any((r.get("who") or {}).get("airline") or (r.get("who") or {}).get("from") for r in rs):
+            pages.insert(0, page(who_big(rs[0]), [who_line(r) for r in rs[1:]]))
+        return pages
 
     def fetch(self):
         s = self.store.get_settings()
@@ -540,70 +595,79 @@ class Planes(Module):
         for a in near:
             self.flight_info(a.get("flight") or "")  # ready for the overhead screen
             self.remember(a)
+        self.fill_in(loc)
 
     def candidates(self, now):
         out = []
         if self.cfg().get("recent", True):
-            rs = self.recent_screen(now)
-            if rs:
-                out.append({"priority": 0, "key": "planes-recent", "screen": rs})
+            pages = self.recent_pages(now)
+            if pages:
+                out.append({"priority": 0, "key": "planes-recent",
+                            "screen": pages[int(time.time() / FLIP_SECONDS) % len(pages)]})
         return self.overhead(now) or out
 
     def preview_screen(self, now):
-        s = self.recent_screen(now)
-        return (s, None) if s else (None, "No planes have come overhead in the last 24 hours")
+        pages = self.recent_pages(now)
+        return (pages, None) if pages else (None, "No planes have come overhead in the last 24 hours")
+
+    def preview_overhead(self, now):
+        """The overhead screen for the plane that's here now, else the last one, else an example."""
+        if self.data:
+            a = self.data[0]
+            return self.overhead_pages(a, self.who((a.get("flight") or "").strip(), a)), None
+        if self.recent:
+            r = self.recent[0]
+            old = {"flight": r["call"], "t": r["type"], "desc": r["desc"], "alt_baro": r["alt"]}  # saved before "a" was
+            return self.overhead_pages(r.get("a") or old, r.get("who")), None
+        return self.overhead_pages(
+            {"flight": "BAW1443", "t": "A20N", "r": "G-TTNA", "desc": "AIRBUS A-320neo", "alt_baro": 9200,
+             "baro_rate": 1800, "km": 2.1, "dir": 45, "track": 150},
+            {"airline": "British Airways", "from": "EDI", "to": "LHR",
+             "from_name": "Edinburgh", "to_name": "London Heathrow"}), None
 
     def overhead(self, now):
         if not self.data:
             return []
-        c = self.cfg()
-        t = time.time()
+        t, show = time.time(), float(self.cfg().get("show_seconds", 25))
         for h, first in list(self.seen.items()):
             if t - first > 600:
                 del self.seen[h]  # cool-down over: may alert again
         for a in self.data:
             first = self.seen.setdefault(a["hex"], t)
-            if t - first > float(c.get("show_seconds", 25)):
+            if t - first > show:
                 continue
-            call = (a.get("flight") or a.get("r") or a["hex"]).strip()
-            rate = a.get("baro_rate", 0) or 0
-            climb = "climbing" if rate > 300 else "descending" if rate < -300 else "level"
-            l1 = f"{a.get('t', '?')}  {a['alt_baro']:,} ft  {climb}  {a['km']:.1f} km {compass(a.get('dir', 0))}"
-            l2 = " ".join(x for x in (a.get("r", ""), a.get("desc", "")) if x)
-            headline, lines = call, [l1, l2]
-            show = float(c.get("show_seconds", 25))
-            who = self.who_screen(call, a)
-            if who and self.flip_page(t - first, show) == 0:
-                headline, lines = who
-            return [{"priority": P_PLANE, "key": "plane-" + a["hex"], "screen": {
-                "mode": "plane", "layout": "standard", "label": "PLANE OVERHEAD", "accent": "#0b6e4f",
-                "heading": int(a.get("track", -1)) if a.get("track") is not None else -1,
-                "headline": ascii_text(headline), "headline_color": "#ffffff",
-                "lines": [ascii_text(x) for x in lines], "line_colors": ["#ffb000", "#9a9a9a"],
-            }}]
+            pages = self.overhead_pages(a, self.who((a.get("flight") or "").strip(), a))
+            # equal turns that fill the show time
+            turns = max(2, round(show / FLIP_SECONDS))
+            turn = min(int((t - first) * turns / show), turns - 1)
+            return [{"priority": P_PLANE, "key": "plane-" + a["hex"], "screen": pages[turn % len(pages)]}]
         return []
 
-    FLIP_SECONDS = 6  # the board polls every 3 s, so much shorter pages could be missed
+    def overhead_pages(self, a: dict, who: dict | None) -> list[dict]:
+        """The airline with the route (when either is known), then the flight details."""
+        call = (a.get("flight") or a.get("r") or a.get("hex") or "").strip()
+        parts = [a.get("t") or "?"]
+        if isinstance(a.get("alt_baro"), (int, float)):
+            parts.append(f"{a['alt_baro']:,} ft")
+        if "km" in a:
+            rate = a.get("baro_rate", 0) or 0
+            parts.append("climbing" if rate > 300 else "descending" if rate < -300 else "level")
+            parts.append(f"{a['km']:.1f} km {compass(a.get('dir', 0))}")
 
-    @classmethod
-    def flip_page(cls, age: float, show: float) -> int:
-        """0 = airline and route, 1 = flight details: equal turns that fill the show time."""
-        turns = max(2, round(show / cls.FLIP_SECONDS))
-        return min(int(age * turns / show), turns - 1) % 2
-
-    def who_screen(self, call: str, a: dict) -> tuple[str, list[str]] | None:
-        """Headline and lines with the airline and route, or None if neither is known (yet)."""
-        i = self.flights.get(call.upper(), {}).get("info")
-        if not i:
-            return None
-        x = self.leg(i, a)
-        if not x:
-            return (i["airline"], ["Route not known", call]) if i["airline"] else None
-        codes = f"{x['from']} > {x['to']}"
-        names = f"{x['from_name']} > {x['to_name']}" if x["from_name"] and x["to_name"] else codes
-        if not i["airline"]:
-            return codes, [names, call]
-        return i["airline"], [names, f"{codes}  {call}"]
+        def page(headline, l1, l2):
+            return {"mode": "plane", "layout": "standard", "label": "PLANE OVERHEAD", "accent": "#0b6e4f",
+                    "heading": int(a["track"]) if a.get("track") is not None else -1,
+                    "headline": ascii_text(headline), "headline_color": "#ffffff",
+                    "lines": [ascii_text(l1), ascii_text(l2)], "line_colors": ["#ffb000", "#9a9a9a"]}
+        pages = [page(call, "  ".join(parts), " ".join(x for x in (a.get("r", ""), a.get("desc", "")) if x))]
+        if who and who.get("from"):
+            codes = f"{who['from']} > {who['to']}"
+            names = f"{who['from_name']} > {who['to_name']}" if who["from_name"] and who["to_name"] else codes
+            pages.insert(0, page(who["airline"], names, f"{codes}  {call}") if who["airline"]
+                         else page(codes, names, call))
+        elif who and who.get("airline"):
+            pages.insert(0, page(who["airline"], "Route not known", call))
+        return pages
 
 
 # ---- trains (Realtime Trains: needs a token) -----------------------------------

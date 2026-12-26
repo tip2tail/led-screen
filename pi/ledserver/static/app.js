@@ -321,7 +321,7 @@ function render() {
     const on = !!s.settings.modules[name]?.enabled, st = s.modules[name];
     const chips = [chip(on ? 'On' : 'Off', on ? 'ok' : '')];
     if (on && st && !st.ok) chips.push(chip('Problem', 'bad'));
-    if (s.preview?.key === name) chips.push(chip('Previewing'));
+    if (s.preview?.key?.split('-')[0] === name) chips.push(chip('Previewing'));
     sumEl.replaceChildren(...chips);
     const p = card.querySelector('.status');
     if (p) { p.className = 'status muted' + (st && !st.ok ? ' bad' : ''); p.textContent = st ? (st.ok ? 'Last update OK, ' + ago(st.at) : 'Problem: ' + st.error + ' (' + ago(st.at) + ')') : ''; }

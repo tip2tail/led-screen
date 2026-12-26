@@ -845,13 +845,17 @@ def make_handler(app: App):
                     screen = m.screen(up[0], now.date()) if up else None
                 if not screen:
                     return self.send(400, {"error": "Nothing coming up: add one and press Save first"})
+            elif key == "planes-overhead" and "planes" in app.registry:
+                screen, why = app.registry["planes"].preview_overhead(local_now())
             elif key in app.registry and hasattr(app.registry[key], "preview_screen"):
                 screen, why = app.registry[key].preview_screen(local_now())
                 if not screen:
                     return self.send(400, {"error": why})
             else:
                 return self.send(400, {"error": "unknown screen"})
-            app.store.preview = {"key": key, "screen": screen, "until": time.time() + secs}
+            pages = screen if isinstance(screen, list) else [screen]  # several pages flip, as they do live
+            screen = pages[0]
+            app.store.preview = {"key": key, "screen": screen, "pages": pages, "at": time.time(), "until": time.time() + secs}
             event("activity", f"Preview of {key} on the display for {secs} s", who=self.who())
             self.send(200, {"ok": True, "seconds": secs, "screen": screen})
 
@@ -901,7 +905,8 @@ def make_handler(app: App):
                              "calls": (app.registry["tuya"].data or {}).get("calls", 0)} if "tuya" in app.registry else {},
                     "matter_connected": bool("matter" in app.registry and app.registry["matter"].ws),
                     "matter_jobs": [{k: j[k] for k in ("id", "label", "room", "status", "message")} for j in app.registry["matter"].jobs] if "matter" in app.registry else [],
-                    "planes_recent": [f"{time.strftime('%a %H:%M', time.localtime(r['at']))}  {r['call']} {r['type']} {r['route']}".strip()
+                    "planes_recent": [f"{time.strftime('%a %H:%M', time.localtime(r['at']))}  " + " ".join(
+                                          x for x in ((r.get("who") or {}).get("airline"), r["call"], r["type"], r["route"]) if x)
                                       for r in (app.registry["planes"].recent if "planes" in app.registry else [])[:5]],
                 },
                 "flights_usage": app.registry["flights"].usage() if "flights" in app.registry else {},

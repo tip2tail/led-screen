@@ -10,7 +10,7 @@ from __future__ import annotations
 import datetime as dt
 import time
 
-from .modules import ascii_text, local_now
+from .modules import FLIP_SECONDS, ascii_text, local_now
 from .store import PRIORITY_ALERT
 
 
@@ -106,7 +106,9 @@ class Scheduler:
         preview = self.store.preview
         if preview and preview["until"] > time.time() and self.skip == preview.get("skip_at", self.skip):
             preview.setdefault("skip_at", self.skip)
-            alerts.insert(0, {"key": "preview-" + preview["key"], "screen": preview["screen"]})
+            pages = preview.get("pages") or [preview["screen"]]
+            page = pages[int((time.time() - preview.get("at", 0)) / FLIP_SECONDS) % len(pages)]
+            alerts.insert(0, {"key": "preview-" + preview["key"], "screen": page})
         if alerts:
             pick = alerts[0]
         else:
